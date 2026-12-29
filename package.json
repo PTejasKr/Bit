@@ -1,11 +1,12 @@
 {
-  "name": "bit-android",
+  "name": "bit",
   "version": "1.0.0",
   "private": true,
   "description": "bit — obsidian & cyan 8-bit rupee AI money assistant for Android",
   "scripts": {
     "sync": "npx cap sync android",
-    "build:apk": "npx cap sync android && cd android && gradlew.bat assembleDebug"
+    "build:apk": "npm run sync && node scripts/build-apk.mjs",
+    "test": "node --check www/app.js && node --test"
   },
   "dependencies": {
     "@capacitor/android": "^7.0.0",

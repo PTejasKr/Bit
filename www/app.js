@@ -38,6 +38,7 @@
   }
 
   let state = loadState();
+  let viewingChat = state.messages.length > 0;
   let mediaRecorder = null;
   let audioChunks = [];
   let lastBotText = "";
@@ -68,8 +69,31 @@
       .reduce((sum, row) => sum + row.amountPaise, 0);
   }
 
+  function budgetSnapshot() {
+    const limit = state.monthlyBudgetPaise;
+    const spent = spentThisMonth();
+    const used = spent / Math.max(1, limit) * 100;
+    return { limit, spent, left: limit - spent, used, fill: Math.min(100, used) };
+  }
+
+  function summarizeUsage(used) {
+    const percent = new Intl.NumberFormat(state.lang, { maximumFractionDigits: 1 }).format(used);
+    return `${percent}% ${t("used", "खर्च")}`;
+  }
+
+  function setMeter(meter, fill, used) {
+    meter.setAttribute("aria-label", t("Budget used", "बजट खर्च"));
+    meter.setAttribute("aria-valuenow", String(fill));
+    meter.setAttribute("aria-valuetext", summarizeUsage(used));
+    meter.firstElementChild.style.width = `${fill}%`;
+  }
+
   function toast(msg) {
     const el = $("toast");
+    const sheet = $("sheet");
+    const host = sheet.open ? $("sheet") : document.body;
+    if (el.parentElement !== host) host.append(el);
+    el.classList.toggle("sheet-toast", sheet.open);
     el.textContent = msg;
     el.hidden = false;
     clearTimeout(toast.timer);
@@ -131,27 +155,26 @@
   }
 
   function renderHeaderAndHero() {
-    const spent = spentThisMonth();
-    const left = state.monthlyBudgetPaise - spent;
-    $("left-pill-text").textContent = `${money(left)} ${left < 0 ? t("over", "अधिक") : t("left", "बाकी")}`;
+    const { spent, limit, left, used, fill } = budgetSnapshot();
+    $("balance-amount").textContent = money(Math.abs(left));
+    $("balance-label").textContent = left < 0 ? t("over budget", "बजट से अधिक") : t("left to spend", "खर्च के लिए बाकी");
+    $("budget-card").classList.toggle("is-over", left < 0);
+    $("budget-detail").textContent = money(spent) + t(" spent of ", " खर्च, कुल ") + money(limit);
+    setMeter($("budget-meter"), fill, used);
+    document.documentElement.lang = state.lang;
     $("btn-lang").textContent = state.lang === "hi-IN" ? "EN" : "HI";
-    const hasKey = Boolean(state.apiKey.trim());
-    $("api-status-dot").classList.toggle("live", hasKey);
-    $("api-status-text").textContent = hasKey
-      ? t("Sarvam AI live", "Sarvam AI चालू")
-      : t("Offline ready · add key in Settings", "ऑफ़लाइन तैयार · सेटिंग्स में कुंजी डालें");
-    $("hero-subtitle").textContent = t(
-      "Your money AI assistant. Ask, speak, check bills, and split expenses — all inside one app.",
-      "आपका पैसों का AI सहायक। बोलें, पूछें, बिल जाँचें और खर्च बाँटें — सब एक ही ऐप में।"
-    );
+    $("btn-lang").setAttribute("aria-label", t("Switch to Hindi", "अंग्रेज़ी चुनें"));
+    $("api-status-text").textContent = state.apiKey.trim() ? t("AI key saved", "AI कुंजी सहेजी गई") : t("Local mode", "स्थानीय मोड");
     document.querySelectorAll("[data-en]").forEach((node) => {
       node.textContent = state.lang === "hi-IN" ? node.dataset.hi : node.dataset.en;
     });
     document.querySelectorAll(".persona-pill").forEach((btn) => {
       btn.setAttribute("aria-pressed", String(btn.dataset.persona === state.persona));
     });
-    $("composer-input").placeholder = t("Ask bit anything…", "bit से कुछ भी पूछें…");
-    $("hero-card").hidden = state.messages.length > 0;
+    $("composer-input").placeholder = t("Message bit", "bit को संदेश लिखें");
+    $("home").hidden = viewingChat;
+    $("messages").hidden = !viewingChat;
+    $("chat-tools").hidden = !viewingChat;
   }
 
   function renderMessages() {
@@ -292,7 +315,9 @@
   async function handlePrompt(raw) {
     const text = String(raw || "").trim();
     if (!text) return;
+    viewingChat = true;
     $("composer-input").value = "";
+    $("composer-input").style.height = "";
     syncSendIcon();
     $("composer-menu").hidden = true;
     $("btn-plus").setAttribute("aria-expanded", "false");
@@ -454,23 +479,29 @@
   function openSheet(kind) {
     const body = $("sheet-body");
     body.replaceChildren();
-    $("sheet-backdrop").hidden = false;
+    const sheet = $("sheet");
+    if (!sheet.open) sheet.showModal();
+    body.scrollTop = 0;
+    $("sheet-title").focus();
 
     if (kind === "budget") {
       $("sheet-title").textContent = t("Budget & Expenses", "बजट और खर्च");
-      const spent = spentThisMonth();
-      const left = state.monthlyBudgetPaise - spent;
-      const pct = Math.min(100, Math.round((spent / Math.max(1, state.monthlyBudgetPaise)) * 100));
+      const { spent, limit, left, used, fill } = budgetSnapshot();
+      const meter = el("div", {
+        class: left < 0 ? "meter is-over" : "meter",
+        role: "meter", "aria-valuemin": 0, "aria-valuemax": 100,
+      }, [el("span")]);
+      setMeter(meter, fill, used);
 
       body.append(
         el("div", { class: "card" }, [
           el("div", { class: "stat-row" }, [
-            el("span", { class: "muted-note", text: t("Available to spend", "खर्च के लिए उपलब्ध") }),
-            el("span", { class: "muted-note", text: `${pct}% ${t("used", "उपयोग")}` }),
+            el("span", { class: "muted-note", text: left < 0 ? t("Over budget", "बजट से अधिक") : t("Available to spend", "खर्च के लिए बाकी") }),
+            el("span", { class: "muted-note", text: summarizeUsage(used) }),
           ]),
-          el("div", { class: "big-money", text: money(left) }),
-          el("div", { class: "meter" }, [el("span", { style: `width:${pct}%` })]),
-          el("p", { class: "muted-note", text: `${money(spent)} ${t("spent of", "खर्च, कुल")} ${money(state.monthlyBudgetPaise)}` }),
+          el("div", { class: left < 0 ? "big-money is-over" : "big-money", text: money(Math.abs(left)) }),
+          meter,
+          el("p", { class: "muted-note", text: money(spent) + t(" spent of ", " खर्च, कुल ") + money(limit) }),
           el("label", { class: "field" }, [
             t("Monthly budget (₹)", "मासिक बजट (₹)"),
             el("input", { id: "inp-budget", type: "number", inputmode: "decimal", value: String(state.monthlyBudgetPaise / 100) }),
@@ -673,6 +704,23 @@
       $("sheet-title").textContent = t("bit Settings", "bit सेटिंग्स");
       body.append(
         el("div", { class: "card" }, [
+          el("fieldset", { class: "theme-options" }, [
+            el("legend", { text: t("Appearance", "दिखावट") }),
+            ...[
+              ["system", t("System", "सिस्टम")],
+              ["light", t("Light", "हल्का")],
+              ["dark", t("Dark", "गहरा")],
+            ].map(([value, label]) => {
+              const radio = el("input", {
+                type: "radio", name: "appearance", value,
+                onchange: () => window.bitAppearance.setPreference(value),
+              });
+              radio.checked = window.bitAppearance.preference === value;
+              return el("label", { class: "theme-option" }, [radio, label]);
+            }),
+          ]),
+        ]),
+        el("div", { class: "card" }, [
           el("h3", { text: t("Sarvam AI Key (stored only on this device)", "Sarvam AI कुंजी (सिर्फ इसी फोन पर सेव)") }),
           el("p", {
             class: "muted-note",
@@ -718,6 +766,7 @@
             text: t("Clear chat history", "चैट साफ़ करें"),
             onclick: () => {
               state.messages = [];
+              viewingChat = false;
               saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
             },
           }),
@@ -728,6 +777,7 @@
             onclick: () => {
               const keepKey = state.apiKey;
               state = defaultState();
+              viewingChat = false;
               state.apiKey = keepKey;
               saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
               toast(t("App data reset", "डेटा रीसेट हुआ"));
@@ -738,16 +788,14 @@
     }
   }
 
-  function closeSheet() {
-    $("sheet-backdrop").hidden = true;
-  }
+  function closeSheet() { $("sheet").close(); }
 
   /* ---- Events ---- */
   $("btn-home").addEventListener("click", () => {
-    closeSheet();
-    $("chat-feed").scrollTo({ top: 0, behavior: "smooth" });
+    viewingChat = false;
+    renderHeaderAndHero();
+    $("chat-feed").scrollTop = 0;
   });
-  $("btn-budget-pill").addEventListener("click", () => openSheet("budget"));
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
   $("btn-lang").addEventListener("click", () => {
     state.lang = state.lang === "hi-IN" ? "en-IN" : "hi-IN";
@@ -761,8 +809,15 @@
     $("btn-plus").setAttribute("aria-expanded", String(open));
   });
   $("sheet-close").addEventListener("click", closeSheet);
-  $("sheet-backdrop").addEventListener("click", (e) => {
-    if (e.target === e.currentTarget) closeSheet();
+  $("sheet").addEventListener("click", (event) => {
+    if (event.target !== event.currentTarget) return;
+    const { left, right, top, bottom } = event.currentTarget.getBoundingClientRect();
+    if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) closeSheet();
+  });
+  $("sheet").addEventListener("close", () => {
+    const notice = $("toast");
+    document.body.append(notice);
+    notice.classList.remove("sheet-toast");
   });
 
   document.querySelectorAll("[data-open]").forEach((btn) => {
@@ -785,7 +840,7 @@
     syncSendIcon();
   });
   $("composer-input").addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && !e.shiftKey) {
+    if (e.key === "Enter" && !e.shiftKey && !e.isComposing) {
       e.preventDefault();
       handlePrompt($("composer-input").value);
     }

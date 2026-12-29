@@ -1,31 +1,32 @@
 # bit
 
-An obsidian & cyan, 8-bit rupee (`₹`) **AI money assistant for Android** powered by **Sarvam AI** — with the entire UI bundled natively inside the APK.
+bit is an Android money assistant with an on-device ledger and optional Sarvam AI chat and voice.
 
-![bit 8-bit rupee poster](assets/bit-poster.png)
+![bit pixel rupee poster](assets/bit-poster.png)
 
-## Features
-- **Chat + Voice First Home:** Ask about your spending in English or Hindi/Hinglish (`Calm`, `Friendly`, or `Funny` tone), speak via `saaras:v4`, and hear spoken replies via `bulbul:v4-flash` (with device TTS fallback).
-- **Offline-First Local Commands:** Works immediately out of the box for logging expenses (`Spent ₹240 on Swiggy`), parsing pasted bank SMS, exact paisa splits (`Split ₹1200 between 3`), and daily budget briefings.
-- **Built-in Slide-Up Sheets:**
-  - **Budget & Expenses:** Monthly limit, spend meter, expense entry & SMS auto-parser, recent history.
-  - **Bill Check & Autopay Guard:** Compare quoted vs. fair MRP with ready-made counter-offer wording + pre-PIN autopay trap check.
-  - **Split a Bill:** Exact integer-paise division, WhatsApp copy text, and `upi://pay` deep link.
-  - **Settings:** Enter your `SARVAM_API_KEY` once — stored strictly on-device, never embedded in this repo or APK.
+## Install the Android preview
 
-## Security Note
-This repository and its APK builds **never** embed a live `SARVAM_API_KEY`. Enter your key once inside **bit → Settings** so it stays strictly on your phone.
+Open [Bit releases](https://github.com/PTejasKr/Bit/releases), download the APK from the release's Assets section, then open it on an Android phone. The preview requires Android 6 or later and a current Android System WebView.
 
-## Build APK Locally
-Requirements: Node.js 20+, JDK 21, and Android SDK 34/36.
+The published APK is a debug preview. Android treats the current `com.bit.app` build as a separate app from the earlier `com.bachat.bit` preview. Their on-device data is separate. Debug builds made on different machines or CI runners can also use different signing keys.
 
-```powershell
-npm install
-npx cap sync android
-$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.13.103-hotspot"
-$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
-cd android
-.\gradlew.bat assembleDebug
+## Use bit
+
+- Set a monthly budget, record expenses, or paste a bank SMS. The budget screen shows actual spending against the monthly limit.
+- Compare a bill against a reference price, check an autopay limit, or split a bill exactly to the paise.
+- Open **Settings → Appearance** to choose **System**, **Light**, or **Dark**.
+- Add your own Sarvam key in Settings for live chat, transcription, and speech. Basic budgeting and splits work offline. The key is stored on the device.
+
+## Build and verify
+
+Use Node.js 20 or later, JDK 21, and the Android SDK Platform 35 and build tools. Set `JAVA_HOME` and `ANDROID_HOME` to your local installations.
+
+```sh
+npm ci
+npm test
+npm run build:apk
 ```
 
-The signed debug APK is produced at `android/app/build/outputs/apk/debug/app-debug.apk`.
+The APK is written to `android/app/build/outputs/apk/debug/app-debug.apk`. GitHub Actions runs these checks for the default branch and pull requests, verifies the APK signature and packaged web files, and attaches tagged debug builds to preview releases.
+
+This repository currently contains the Android project.
