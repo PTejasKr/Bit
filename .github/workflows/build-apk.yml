@@ -27,8 +27,16 @@ jobs:
           distribution: temurin
           java-version: "21"
 
-      - name: Install Android SDK platform and verification tools
-        run: sdkmanager "platforms;android-35" "build-tools;35.0.0"
+      - name: Check Android SDK platform and verification tools
+        run: |
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:?Android SDK path is unavailable}}"
+          if [[ ! -d "$sdk/platforms/android-35" || ! -x "$sdk/build-tools/35.0.0/apksigner" ]]; then
+            sdkmanager=$(find "$sdk/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)
+            test -x "$sdkmanager"
+            "$sdkmanager" "platforms;android-35" "build-tools;35.0.0"
+          fi
+          test -x "$sdk/build-tools/35.0.0/apksigner"
+          printf 'BIT_ANDROID_SDK=%s\n' "$sdk" >> "$GITHUB_ENV"
 
       - name: Install dependencies and check the web app
         run: |
@@ -36,14 +44,12 @@ jobs:
           npm test
 
       - name: Build debug APK
-        run: |
-          chmod +x android/gradlew
-          npm run build:apk
+        run: npm run build:apk
 
       - name: Verify APK signature and bundled web files
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify "$apk"
+          "$BIT_ANDROID_SDK/build-tools/35.0.0/apksigner" verify "$apk"
           for asset in index.html styles.css appearance.js app.js; do
             unzip -p "$apk" "assets/public/$asset" | cmp "www/$asset" -
           done
