@@ -1,0 +1,10 @@
+{
+  "appId": "com.bachat.bit",
+  "appName": "bit",
+  "webDir": "www",
+  "backgroundColor": "#060a0e",
+  "android": {
+    "backgroundColor": "#060a0e",
+    "allowMixedContent": false
+  }
+}
