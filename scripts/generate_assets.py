@@ -180,6 +180,16 @@ def main():
         drawable = RES / "drawable"
         drawable.mkdir(parents=True, exist_ok=True)
         splash.resize((720, 1280), Image.Resampling.LANCZOS).save(drawable / "splash.png", "PNG")
+        for path in RES.glob("drawable-port-*/splash.png"):
+            with Image.open(path) as existing:
+                w, h = existing.size
+            splash.resize((w, h), Image.Resampling.LANCZOS).save(path, "PNG")
+        land_splash = make_bg(1920, 1080)
+        land_splash = draw_pixel_rupee(land_splash, 960, 540, 30, gap=3)
+        for path in RES.glob("drawable-land-*/splash.png"):
+            with Image.open(path) as existing:
+                w, h = existing.size
+            land_splash.resize((w, h), Image.Resampling.LANCZOS).save(path, "PNG")
     print("CREATED_BIT_8BIT_ASSETS_OK")
 
 

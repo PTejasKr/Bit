@@ -114,7 +114,8 @@
     const amountPaise = toPaise(num);
     if (!amountPaise) return null;
     const m = beforeBal.match(/\b(?:to(?:\s+(?:VPA|UPI ID))?|at|towards)\s+(.+?)(?=\s+(?:on|via|ref|UPI|avl|bal|txn|dated)\b|[;,]|$)/i);
-    const merchant = m ? m[1].trim().replace(/[.:-]+$/, "").slice(0, 80) : "Payment";
+    if (!m) return null;
+    const merchant = m[1].trim().replace(/[.:-]+$/, "").slice(0, 80);
     return { merchant, amountPaise, category: categorize(merchant) };
   }
 
