@@ -2,9 +2,9 @@
   "appId": "com.bit.app",
   "appName": "bit",
   "webDir": "www",
-  "backgroundColor": "#060a0e",
+  "backgroundColor": "#0b1216",
   "android": {
-    "backgroundColor": "#060a0e",
+    "backgroundColor": "#0b1216",
     "allowMixedContent": false
   }
 }

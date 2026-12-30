@@ -34,14 +34,15 @@
   }
 
   function saveState() {
-    localStorage.setItem(STORE_KEY, JSON.stringify(state));
+    const messages = state.messages.filter(message => !message.pending);
+    localStorage.setItem(STORE_KEY, JSON.stringify({ ...state, messages }));
   }
 
   let state = loadState();
   let viewingChat = state.messages.length > 0;
   let mediaRecorder = null;
-  let audioChunks = [];
-  let lastBotText = "";
+  let openingMic = false;
+  let lastBotText = state.messages.slice().reverse().find(message => message.role === "bot" && !message.error)?.text || "";
 
   const $ = (id) => document.getElementById(id);
   const t = (en, hi) => (state.lang === "hi-IN" ? hi : en);
@@ -125,6 +126,13 @@
     return "Transfers";
   }
 
+  function splitEvenly(total, count) {
+    if (!total || !Number.isInteger(count) || count < 2 || count > 50) return null;
+    const base = Math.floor(total / count);
+    const remainder = total % count;
+    return Array.from({ length: count }, (_, index) => base + (index < remainder ? 1 : 0));
+  }
+
   function parseSmsText(text) {
     const clean = text.replace(/\s+/g, " ").trim();
     if (!/\b(debited|spent|paid|sent|withdrawn)\b/i.test(clean)) return null;
@@ -172,6 +180,8 @@
       btn.setAttribute("aria-pressed", String(btn.dataset.persona === state.persona));
     });
     $("composer-input").placeholder = t("Message bit", "bit को संदेश लिखें");
+    $("composer-input").setAttribute("aria-label", $("composer-input").placeholder);
+    $("btn-chat").hidden = viewingChat || state.messages.length === 0;
     $("home").hidden = viewingChat;
     $("messages").hidden = !viewingChat;
     $("chat-tools").hidden = !viewingChat;
@@ -188,16 +198,18 @@
       container.append(bubble);
     });
     const feed = $("chat-feed");
-    feed.scrollTop = feed.scrollHeight;
+    if (viewingChat) feed.scrollTop = feed.scrollHeight;
   }
 
-  function pushMessage(role, text, meta = "", error = false) {
-    state.messages.push({ role, text, meta, error });
+  function pushMessage(role, text, meta = "", pending = false) {
+    const message = { role, text, meta, pending };
+    state.messages.push(message);
     if (state.messages.length > 60) state.messages = state.messages.slice(-60);
-    if (role === "bot" && !error) lastBotText = text;
+    if (role === "bot" && !pending) lastBotText = text;
     saveState();
     renderHeaderAndHero();
     renderMessages();
+    return message;
   }
 
   function localReply(prompt) {
@@ -224,15 +236,13 @@
       };
     }
 
-    const splitMatch = p.match(/split\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)\s*(?:between|among|in|by)\s*(\d{1,2})/i);
+    const splitMatch = p.match(/split\s*(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)\s*(?:between|among|in|by)\s*(\d{1,2})(?!\d|\.\d)/i);
     if (splitMatch) {
       const total = toPaise(splitMatch[1]);
-      const count = Number(splitMatch[2]);
-      if (total && count >= 2 && count <= 50) {
-        const base = Math.floor(total / count);
-        const rem = total - base * count;
-        const lines = Array.from({ length: count }, (_, i) =>
-          `${t("Person", "व्यक्ति")} ${i + 1}: ${money(base + (i < rem ? 1 : 0))}`
+      const shares = splitEvenly(total, Number(splitMatch[2]));
+      if (shares) {
+        const lines = shares.map((share, i) =>
+          `${t("Person", "व्यक्ति")} ${i + 1}: ${money(share)}`
         );
         return {
           text: `${t("Exact split for", "सही हिस्सा")} ${money(total)}:\n${lines.join("\n")}`,
@@ -294,7 +304,7 @@
         reasoning_effort: null,
         messages: [
           { role: "system", content: systemPrompt },
-          ...state.messages.slice(-6).map((m) => ({
+          ...state.messages.filter(message => !message.pending).slice(-6).map((m) => ({
             role: m.role === "bot" ? "assistant" : "user",
             content: m.text,
           })),
@@ -314,7 +324,7 @@
 
   async function handlePrompt(raw) {
     const text = String(raw || "").trim();
-    if (!text) return;
+    if (!text || mediaRecorder || openingMic) return;
     viewingChat = true;
     $("composer-input").value = "";
     $("composer-input").style.height = "";
@@ -337,27 +347,25 @@
       return;
     }
 
-    const thinkingIdx = state.messages.length;
-    pushMessage("bot", t("Thinking…", "सोच रहा हूँ…"));
+    const pending = pushMessage("bot", t("Thinking…", "सोच रहा हूँ…"), "", true);
     try {
       const reply = await callSarvamChat(
         text === "briefing" ? "Give me a crisp daily budget briefing." : text
       );
-      state.messages[thinkingIdx] = {
-        role: "bot",
-        text: reply,
-        meta: "Sarvam AI",
-      };
+      if (!state.messages.includes(pending)) return;
+      Object.assign(pending, { text: reply, meta: "Sarvam AI", pending: false });
       lastBotText = reply;
       saveState();
       renderMessages();
     } catch (err) {
+      if (!state.messages.includes(pending)) return;
       const fallback = localReply(text);
-      state.messages[thinkingIdx] = {
-        role: "bot",
+      Object.assign(pending, {
         text: `${fallback.text}\n(${err.message})`,
         meta: t("Fallback to local mode", "लोकल फ़ॉलबैक"),
-      };
+        pending: false,
+      });
+      lastBotText = fallback.text;
       saveState();
       renderMessages();
     }
@@ -411,31 +419,34 @@
   }
 
   async function toggleRecording() {
-    const btn = $("btn-send-mic");
     if (mediaRecorder) {
-      mediaRecorder.stop();
+      if (mediaRecorder.state === "recording") mediaRecorder.stop();
       return;
     }
+    if (openingMic) return;
     if (!state.apiKey.trim()) {
-      toast(t("Add Sarvam API key in Settings for voice", "आवाज़ के लिए सेटिंग्स में Sarvam कुंजी जोड़ें"));
       openSheet("settings");
+      toast(t("Add Sarvam API key in Settings for voice", "आवाज़ के लिए सेटिंग्स में Sarvam कुंजी जोड़ें"));
       return;
     }
     if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
       toast(t("Microphone unavailable on this device", "माइक उपलब्ध नहीं है"));
       return;
     }
+    let stream;
+    openingMic = true;
+    syncSendIcon();
     try {
-      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       const mime = ["audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
       mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-      audioChunks = [];
+      const audioChunks = [];
       mediaRecorder.ondataavailable = (e) => { if (e.data.size) audioChunks.push(e.data); };
       mediaRecorder.onstop = async () => {
         stream.getTracks().forEach((tr) => tr.stop());
         const type = mediaRecorder?.mimeType || "audio/webm";
         mediaRecorder = null;
-        btn.classList.remove("recording");
+        syncSendIcon();
         const blob = new Blob(audioChunks, { type });
         if (!blob.size) return;
         toast(t("Transcribing…", "लिख रहे हैं…"));
@@ -452,31 +463,52 @@
           if (!res.ok) throw new Error(`STT HTTP ${res.status}`);
           const data = await res.json();
           if (data?.transcript) {
-            $("composer-input").value = data.transcript;
-            syncSendIcon();
-            handlePrompt(data.transcript);
+            const input = $("composer-input");
+            if (input.value.trim()) {
+              input.value += `\n${data.transcript}`;
+              input.dispatchEvent(new Event("input"));
+            } else {
+              handlePrompt(data.transcript);
+            }
           }
         } catch (err) {
           toast(err.message);
         }
       };
       mediaRecorder.start();
-      btn.classList.add("recording");
       toast(t("Listening… tap again to stop", "सुन रहे हैं… रोकने के लिए फिर दबाएँ"));
     } catch {
+      stream?.getTracks().forEach(track => track.stop());
+      mediaRecorder = null;
       toast(t("Microphone permission denied", "माइक की अनुमति नहीं मिली"));
+    } finally {
+      openingMic = false;
+      syncSendIcon();
     }
   }
 
   function syncSendIcon() {
     const hasText = Boolean($("composer-input").value.trim());
-    $("icon-mic").hidden = hasText;
-    $("icon-send").hidden = !hasText;
-    $("btn-send-mic").setAttribute("aria-label", hasText ? "Send message" : "Speak to bit");
+    const recording = Boolean(mediaRecorder);
+    const btn = $("btn-send-mic");
+    $("icon-mic").hidden = hasText || recording;
+    $("icon-send").hidden = !hasText || recording;
+    $("icon-stop").hidden = !recording;
+    btn.disabled = openingMic;
+    btn.classList.toggle("recording", recording);
+    const label = hasText ? t("Send message", "संदेश भेजें") : t("Speak to bit", "bit से बोलें");
+    btn.setAttribute("aria-label", recording ? t("Stop recording", "रिकॉर्डिंग रोकें") : label);
   }
 
   /* ---- Slide-up sheets ---- */
   function openSheet(kind) {
+    const titles = {
+      budget: t("Budget & expenses", "बजट और खर्च"),
+      bills: t("Bill check & autopay guard", "बिल जाँच और ऑटोपे सुरक्षा"),
+      split: t("Split a bill", "बिल बाँटें"),
+      settings: t("Settings", "सेटिंग्स"),
+    };
+    $("sheet-title").textContent = titles[kind];
     const body = $("sheet-body");
     body.replaceChildren();
     const sheet = $("sheet");
@@ -485,7 +517,6 @@
     $("sheet-title").focus();
 
     if (kind === "budget") {
-      $("sheet-title").textContent = t("Budget & Expenses", "बजट और खर्च");
       const { spent, limit, left, used, fill } = budgetSnapshot();
       const meter = el("div", {
         class: left < 0 ? "meter is-over" : "meter",
@@ -528,7 +559,7 @@
           el("div", { class: "pair" }, [
             el("label", { class: "field" }, [
               t("Amount (₹)", "राशि (₹)"),
-              el("input", { id: "inp-exp-amt", type: "number", step: "0.01", placeholder: "245" }),
+              el("input", { id: "inp-exp-amt", type: "number", inputmode: "decimal", step: "0.01", placeholder: "245" }),
             ]),
             el("label", { class: "field" }, [
               t("Category", "श्रेणी"),
@@ -572,7 +603,6 @@
     }
 
     if (kind === "bills") {
-      $("sheet-title").textContent = t("Bill Check & Autopay Guard", "बिल जाँच और ऑटोपे सुरक्षा");
       body.append(
         el("div", { class: "card" }, [
           el("h3", { text: t("Quick quote check", "तुरंत बिल जाँच") }),
@@ -583,14 +613,14 @@
           el("div", { class: "pair" }, [
             el("label", { class: "field" }, [
               t("Quoted (₹)", "माँगी गई कीमत (₹)"),
-              el("input", { id: "inp-q-quoted", type: "number", step: "0.01", placeholder: "154" }),
+              el("input", { id: "inp-q-quoted", type: "number", inputmode: "decimal", step: "0.01", placeholder: "154" }),
             ]),
             el("label", { class: "field" }, [
               t("Fair MRP / ref (₹)", "सही MRP (₹)"),
-              el("input", { id: "inp-q-fair", type: "number", step: "0.01", placeholder: "54" }),
+              el("input", { id: "inp-q-fair", type: "number", inputmode: "decimal", step: "0.01", placeholder: "54" }),
             ]),
           ]),
-          el("div", { id: "bill-check-out", class: "muted-note" }),
+          el("div", { id: "bill-check-out", class: "muted-note tool-result", role: "status" }),
           el("button", {
             type: "button",
             class: "btn-primary",
@@ -620,14 +650,14 @@
           el("div", { class: "pair" }, [
             el("label", { class: "field" }, [
               t("Today (₹)", "आज की राशि (₹)"),
-              el("input", { id: "inp-m-now", type: "number", step: "0.01", placeholder: "1" }),
+              el("input", { id: "inp-m-now", type: "number", inputmode: "decimal", step: "0.01", placeholder: "1" }),
             ]),
             el("label", { class: "field" }, [
               t("Max allowed (₹)", "अधिकतम राशि (₹)"),
-              el("input", { id: "inp-m-cap", type: "number", step: "0.01", placeholder: "4999" }),
+              el("input", { id: "inp-m-cap", type: "number", inputmode: "decimal", step: "0.01", placeholder: "4999" }),
             ]),
           ]),
-          el("div", { id: "mandate-out", class: "muted-note" }),
+          el("div", { id: "mandate-out", class: "muted-note tool-result", role: "status" }),
           el("button", {
             type: "button",
             class: "btn-secondary",
@@ -650,24 +680,23 @@
     }
 
     if (kind === "split") {
-      $("sheet-title").textContent = t("Split a Bill", "बिल बाँटें");
       body.append(
         el("div", { class: "card" }, [
           el("div", { class: "pair" }, [
             el("label", { class: "field" }, [
               t("Total bill (₹)", "कुल बिल (₹)"),
-              el("input", { id: "inp-sp-total", type: "number", step: "0.01", placeholder: "1200" }),
+              el("input", { id: "inp-sp-total", type: "number", inputmode: "decimal", step: "0.01", placeholder: "1200" }),
             ]),
             el("label", { class: "field" }, [
               t("People", "लोग"),
-              el("input", { id: "inp-sp-n", type: "number", min: "2", max: "50", value: "2" }),
+              el("input", { id: "inp-sp-n", type: "number", inputmode: "numeric", min: "2", max: "50", step: "1", value: "2" }),
             ]),
           ]),
           el("label", { class: "field" }, [
             t("Your UPI ID (optional)", "आपकी UPI ID (वैकल्पिक)"),
             el("input", { id: "inp-sp-vpa", placeholder: "name@bank" }),
           ]),
-          el("div", { id: "split-out", class: "muted-note" }),
+          el("div", { id: "split-out", class: "muted-note tool-result", role: "status" }),
           el("button", {
             type: "button",
             class: "btn-primary",
@@ -676,23 +705,40 @@
               const total = toPaise($("inp-sp-total").value);
               const n = Number($("inp-sp-n").value);
               const vpa = $("inp-sp-vpa").value.trim();
-              if (!total || n < 2 || n > 50) { toast(t("Enter valid total & people (2–50)", "सही राशि और 2–50 लोग भरें")); return; }
-              const base = Math.floor(total / n);
-              const rem = total - base * n;
-              const rows = Array.from({ length: n }, (_, i) => `${t("Person", "व्यक्ति")} ${i + 1}: ${money(base + (i < rem ? 1 : 0))}`);
-              const shareText = `${t("Bill split", "बिल विभाजन")} (${money(total)}):\n${rows.join("\n")}`;
+              const shares = splitEvenly(total, n);
               const out = $("split-out");
-              out.replaceChildren(el("div", { text: shareText, style: "white-space:pre-wrap" }));
-              if (vpa && /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(vpa)) {
-                const am = (base / 100).toFixed(2);
-                out.append(el("a", {
+              out.replaceChildren();
+              if (!shares) {
+                toast(t("Enter a bill total and 2–50 whole people.", "कुल राशि और 2–50 लोगों की सही संख्या लिखें।"));
+                return;
+              }
+              const rows = shares.map((share, i) => `${t("Person", "व्यक्ति")} ${i + 1}: ${money(share)}`);
+              const shareText = `${t("Bill split", "बिल विभाजन")} (${money(total)}):\n${rows.join("\n")}`;
+              out.append(el("div", { text: shareText, class: "split-result" }));
+              const actions = el("div", { class: "split-actions" });
+              actions.append(el("button", {
+                type: "button",
+                class: "btn-secondary",
+                text: t("Copy split", "हिस्से कॉपी करें"),
+                onclick: async () => {
+                  try {
+                    await navigator.clipboard.writeText(shareText);
+                    toast(t("Split copied", "हिस्से कॉपी हो गए"));
+                  } catch {
+                    toast(t("Could not copy. Select the split text to copy it.", "कॉपी नहीं हो सका। हिस्सों का टेक्स्ट चुनकर कॉपी करें।"));
+                  }
+                },
+              }));
+              const share = shares.at(-1);
+              if (share > 0 && vpa && /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(vpa)) {
+                const am = (share / 100).toFixed(2);
+                actions.append(el("a", {
                   href: `upi://pay?pa=${encodeURIComponent(vpa)}&pn=bit&am=${am}&cu=INR`,
                   class: "btn-secondary",
-                  style: "display:inline-flex;align-items:center;justify-content:center;text-decoration:none;margin-top:8px",
-                  text: `${t("Open UPI link for", "UPI लिंक खोलें")} ${money(base)}`,
+                  text: `${t("Open UPI link for", "UPI लिंक खोलें")} ${money(share)}`,
                 }));
               }
-              navigator.clipboard?.writeText(shareText).then(() => toast(t("Copied for WhatsApp", "कॉपी हो गया"))).catch(() => {});
+              out.append(actions);
             },
           }),
         ])
@@ -701,7 +747,6 @@
     }
 
     if (kind === "settings") {
-      $("sheet-title").textContent = t("bit Settings", "bit सेटिंग्स");
       body.append(
         el("div", { class: "card" }, [
           el("fieldset", { class: "theme-options" }, [
@@ -767,6 +812,7 @@
             onclick: () => {
               state.messages = [];
               viewingChat = false;
+              lastBotText = "";
               saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
             },
           }),
@@ -778,6 +824,7 @@
               const keepKey = state.apiKey;
               state = defaultState();
               viewingChat = false;
+              lastBotText = "";
               state.apiKey = keepKey;
               saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
               toast(t("App data reset", "डेटा रीसेट हुआ"));
@@ -796,10 +843,16 @@
     renderHeaderAndHero();
     $("chat-feed").scrollTop = 0;
   });
+  $("btn-chat").addEventListener("click", () => {
+    viewingChat = true;
+    renderHeaderAndHero();
+    renderMessages();
+    $("composer-input").focus();
+  });
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
   $("btn-lang").addEventListener("click", () => {
     state.lang = state.lang === "hi-IN" ? "en-IN" : "hi-IN";
-    saveState(); renderHeaderAndHero();
+    saveState(); renderHeaderAndHero(); syncSendIcon();
   });
   $("btn-briefing").addEventListener("click", () => handlePrompt("briefing"));
   $("btn-speaker").addEventListener("click", () => speakText(lastBotText));
@@ -846,8 +899,8 @@
     }
   });
   $("btn-send-mic").addEventListener("click", () => {
-    if ($("composer-input").value.trim()) handlePrompt($("composer-input").value);
-    else toggleRecording();
+    if (mediaRecorder || !$("composer-input").value.trim()) toggleRecording();
+    else handlePrompt($("composer-input").value);
   });
   $("composer-form").addEventListener("submit", (e) => {
     e.preventDefault();

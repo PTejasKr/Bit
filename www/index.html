@@ -2,13 +2,13 @@
 <html lang="en-IN">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
   <meta name="theme-color" content="#0b1216" />
   <title>bit</title>
   <link rel="icon" type="image/svg+xml" href="./assets/bit-rupee-8bit.svg" />
   <link rel="apple-touch-icon" href="./assets/bit-icon-192.png" />
-  <script src="./appearance.js"></script>
   <link rel="stylesheet" href="./styles.css" />
+  <script src="./appearance.js"></script>
 </head>
 <body>
   <div class="app-shell">
@@ -21,6 +21,7 @@
       </button>
 
       <div class="topbar-actions">
+        <button type="button" class="icon-btn text-btn" id="btn-chat" data-en="Chat" data-hi="बातचीत" hidden>Chat</button>
         <button type="button" class="icon-btn" id="btn-lang" aria-label="Toggle language">HI</button>
         <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -32,7 +33,7 @@
     </header>
 
     <main class="chat-feed" id="chat-feed">
-      <section class="home-stack" id="home" aria-labelledby="home-title">
+      <div class="home-stack" id="home">
         <section class="budget-card" id="budget-card" aria-labelledby="home-title">
           <header class="budget-card-head">
             <h1 id="home-title" data-en="Monthly budget" data-hi="मासिक बजट">Monthly budget</h1>
@@ -66,7 +67,7 @@
             <span><strong data-en="Daily briefing" data-hi="दैनिक सार">Daily briefing</strong><small data-en="Review spending and what’s left" data-hi="खर्च और बची रकम देखें">Review spending and what’s left</small></span>
           </button>
         </nav>
-      </section>
+      </div>
 
       <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
     </main>
@@ -91,7 +92,7 @@
       <div class="composer-row">
         <textarea id="composer-input" rows="1" maxlength="1500" placeholder="Message bit" aria-label="Message bit"></textarea>
         <div class="composer-left">
-          <button type="button" class="round-btn ghost" id="btn-plus" aria-expanded="false" aria-label="Assistant options">
+          <button type="button" class="round-btn ghost" id="btn-plus" aria-expanded="false" aria-controls="composer-menu" aria-label="Assistant options">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M12 5v14M5 12h14" />
             </svg>
@@ -113,6 +114,9 @@
           <svg id="icon-send" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" hidden>
             <path d="M12 19V5" />
             <path d="m5 12 7-7 7 7" />
+          </svg>
+          <svg id="icon-stop" viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true" hidden>
+            <rect x="6" y="6" width="12" height="12" rx="2" />
           </svg>
         </button>
       </div>

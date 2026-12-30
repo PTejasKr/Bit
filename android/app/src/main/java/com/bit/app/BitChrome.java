@@ -13,18 +13,26 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "BitChrome")
 public class BitChrome extends Plugin {
+    private static final int DARK_BACKGROUND = Color.rgb(11, 18, 22);
+
     @PluginMethod
     public void setTheme(PluginCall call) {
         boolean light = Boolean.TRUE.equals(call.getBoolean("light"));
+        String color = call.getString("background");
+        if (color == null || !color.matches("#[0-9A-Fa-f]{6}")) {
+            call.reject("Expected a six-digit background color");
+            return;
+        }
+        int background = Color.parseColor(color);
         getActivity().runOnUiThread(() -> {
             Window window = getActivity().getWindow();
             // Older Android versions cannot draw dark navigation icons.
             boolean lightNavigation = light && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
-            int background = Color.parseColor(light ? "#EDF3F2" : "#0B1216");
             window.setBackgroundDrawable(new ColorDrawable(background));
+            getBridge().getWebView().setBackgroundColor(background);
             if (Build.VERSION.SDK_INT < 35) {
                 window.setStatusBarColor(background);
-                window.setNavigationBarColor(lightNavigation ? background : Color.parseColor("#0B1216"));
+                window.setNavigationBarColor(lightNavigation ? background : DARK_BACKGROUND);
             }
             WindowInsetsControllerCompat insets = WindowCompat.getInsetsController(window, window.getDecorView());
             insets.setAppearanceLightStatusBars(light);

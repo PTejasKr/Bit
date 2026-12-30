@@ -15,13 +15,15 @@
 
   function applyTheme() {
     const theme = preference === 'system' ? (systemDark.matches ? 'dark' : 'light') : preference;
-    const background = theme === 'dark' ? '#0b1216' : '#edf3f2';
-    document.documentElement.dataset.theme = theme;
+    const root = document.documentElement;
+    root.dataset.theme = theme;
+    const background = window.getComputedStyle(root).getPropertyValue('--canvas').trim();
+    if (!background) return;
     document.querySelector('meta[name="theme-color"]').content = background;
 
     const capacitor = window.Capacitor;
     if (capacitor?.isPluginAvailable?.('BitChrome')) {
-      capacitor.Plugins.BitChrome.setTheme({ light: theme === 'light' }).catch(() => {});
+      capacitor.Plugins.BitChrome.setTheme({ light: theme === 'light', background }).catch(() => {});
     }
   }
 
@@ -38,7 +40,9 @@
   };
 
   applyTheme();
-  systemDark.addEventListener('change', () => {
+  const followSystem = () => {
     if (preference === 'system') applyTheme();
-  });
+  };
+  if (systemDark.addEventListener) systemDark.addEventListener('change', followSystem);
+  else systemDark.addListener(followSystem);
 })();

@@ -20,21 +20,22 @@
 
 :root[data-theme="light"] {
   color-scheme: light;
-  --canvas: #edf3f2;
-  --surface: #fcfefd;
-  --raised: #e8f1ef;
-  --field: #f9fcfb;
-  --line: #c2d4d0;
-  --control-line: #788f8a;
-  --text: #152b29;
-  --muted: #536966;
-  --accent: #096657;
-  --on-accent: #fff;
-  --tint: #d8ece5;
-  --danger: #952d26;
-  --danger-tint: #f9e5e2;
-  --veil: #12282372;
-  --shadow: 0 8px 28px #183f3914;
+  --canvas: #f6eee1;
+  --surface: #fffaf2;
+  --raised: #eee0cf;
+  --field: #fffcf7;
+  --line: #dfcbb8;
+  --control-line: #8d7461;
+  --text: #33251e;
+  --muted: #6b5549;
+  --accent: #8f4028;
+  --on-accent: #fff8ee;
+  --tint: #f4dfcf;
+  --danger: #922e27;
+  --danger-tint: #fae4dc;
+  --veil: #38251770;
+  --shadow: 0 8px 28px #562f1718;
+  --brand-plate: #4b3025;
 }
 
 * { box-sizing: border-box; }
@@ -93,6 +94,7 @@ button { cursor: pointer; }
 }
 
 .brand-badge img { width: 15px; height: 20px; image-rendering: pixelated; }
+[data-theme="light"] .brand-badge img { filter: grayscale(1) sepia(1) saturate(1.8); }
 .brand-name { font-size: 1.38rem; font-weight: 800; letter-spacing: -.045em; }
 .topbar-actions { display: flex; gap: 8px; }
 
@@ -110,6 +112,7 @@ button { cursor: pointer; }
 }
 
 .icon-btn { font-size: .82rem; font-weight: 750; }
+.icon-btn.text-btn { width: auto; flex: 0 0 auto; padding-inline: 10px; }
 .icon-btn:hover, .round-btn:hover { border-color: var(--control-line); }
 
 .chat-feed {
@@ -118,6 +121,10 @@ button { cursor: pointer; }
   overscroll-behavior: contain;
   padding: 4px 3px 12px;
   margin: 0 -3px;
+}
+.chat-feed, .sheet-body {
+  scrollbar-width: thin;
+  scrollbar-color: var(--control-line) transparent;
 }
 
 .home-stack { display: grid; gap: 14px; }
@@ -256,10 +263,10 @@ button { cursor: pointer; }
   box-shadow: var(--shadow);
 }
 .composer-card:focus-within { border-color: var(--control-line); }
-.composer-row { display: flex; align-items: end; flex-wrap: wrap; gap: 6px; }
+.composer-row { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: end; gap: 6px; }
 #composer-input {
-  flex: 1 1 105px;
   min-width: 0;
+  width: 100%;
   min-height: 44px;
   max-height: 112px;
   padding: 10px 7px;
@@ -287,6 +294,7 @@ button { cursor: pointer; }
 .round-btn.subtle { background: var(--raised); color: var(--accent); }
 .round-btn.accent { background: var(--accent); color: var(--on-accent); border-color: transparent; }
 .round-btn.accent.recording { background: var(--danger-tint); color: var(--danger); border-color: var(--danger); }
+.composer-card .round-btn.accent { justify-self: end; }
 
 .sheet:not([open]) { display: none; }
 .sheet {
@@ -355,6 +363,10 @@ button { cursor: pointer; }
 .list-item { display: flex; justify-content: space-between; gap: 8px; padding-top: 9px; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 .list-item small { display: block; color: var(--muted); font-size: .77rem; }
 .muted-note { margin: 0; color: var(--muted); font-size: .85rem; overflow-wrap: anywhere; }
+.tool-result:empty { display: none; }
+.split-result { white-space: pre-wrap; }
+.split-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+a.btn-secondary { display: inline-flex; align-items: center; justify-content: center; text-decoration: none; }
 
 .theme-options { display: grid; gap: 6px; margin: 0; padding: 0; border: 0; min-width: 0; }
 .theme-options legend { padding: 0; margin-bottom: 8px; font-weight: 690; }
@@ -386,7 +398,19 @@ button { cursor: pointer; }
   z-index: 10;
   pointer-events: none;
 }
-.toast.sheet-toast { position: static; max-width: 100%; margin: 4px 0 0; }
+.toast.sheet-toast { position: static; max-width: calc(100% - 28px); margin: 4px 14px 0; }
+
+@media (max-width: 359px) {
+  .app-shell {
+    padding-inline: max(12px, env(safe-area-inset-left, 0px)) max(12px, env(safe-area-inset-right, 0px));
+  }
+  .home-stack { gap: 10px; }
+  .budget-card { gap: 8px; padding: 14px; }
+  .tool-row { min-height: 54px; gap: 9px; padding: 7px 12px; }
+  .tool-row strong, .tool-row small { line-height: 1.25; }
+  .composer-row { grid-template-columns: minmax(0, 1fr) auto; }
+  #composer-input { grid-column: 1 / -1; }
+}
 
 @media (min-width: 440px) {
   .quick-bar { grid-template-columns: repeat(4, minmax(0, 1fr)); }
