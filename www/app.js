@@ -425,21 +425,67 @@
     return added.length;
   }
 
-  async function drainBankDebits(silent = false) {
-    const chrome = window.Capacitor?.Plugins?.BitChrome;
-    if (!chrome?.drainPendingDebits) return 0;
-    try {
-      const res = await chrome.drainPendingDebits();
-      const count = mergeIncomingDebits(res?.entries || []);
-      if (count > 0) {
-        toast(count === 1 ? t("Logged 1 bank debit", "1 बैंक डेबिट दर्ज हुआ") : t(`Logged ${count} bank debits`, `${count} बैंक डेबिट दर्ज हुए`));
-      } else if (!silent) {
-        toast(t("No new bank debits waiting", "कोई नया बैंक डेबिट नहीं मिला"));
+  function matchBankSuffix(rawText) {
+    const tokens = String(state.bankNumbers || "")
+      .split(/[,\s;|]+/)
+      .map((s) => s.replace(/\D/g, ""))
+      .filter((s) => s.length >= 3 && s.length <= 18);
+    if (!tokens.length) return null;
+    for (const num of tokens) {
+      if (new RegExp(`(?<!\\d)${num}(?!\\d)`).test(rawText)) return num.slice(-4);
+      if (num.length > 4) {
+        const last4 = num.slice(-4);
+        if (new RegExp(`(?:a/c|ac|acct|account|card|ending|no\\.?|x{2,}|\\*{2,})\\s*[^0-9]{0,8}(?<!\\d)${last4}(?!\\d)`, "i").test(rawText)) return last4;
       }
-      return count;
-    } catch {
-      return 0;
     }
+    return null;
+  }
+
+  async function pasteAndLogBankSms() {
+    let text = "";
+    try {
+      text = await navigator.clipboard.readText();
+    } catch {
+      toast(t("Copy a bank debit SMS first, or share it directly to bit.", "पहले बैंक डेबिट SMS कॉपी करें, या सीधे bit पर शेयर करें।"));
+      return;
+    }
+    if (!text || !text.trim()) {
+      toast(t("Clipboard is empty — copy a bank debit SMS first.", "क्लिपबोर्ड खाली है — पहले बैंक SMS कॉपी करें।"));
+      return;
+    }
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (chrome?.parseBankText) {
+      try {
+        const res = await chrome.parseBankText({ text });
+        if (res?.matched && res.entry) {
+          const added = mergeIncomingDebits([res.entry]);
+          toast(added ? t("Logged bank debit", "बैंक डेबिट दर्ज हुआ") : t("Already logged", "पहले से दर्ज है"));
+          return;
+        }
+        toast(t("No completed debit matching your bank number found.", "आपके बैंक नंबर से मेल खाता पूरा डेबिट नहीं मिला।"));
+        return;
+      } catch (err) {
+        toast(String(err?.message || t("Save your bank number first", "पहले अपना बैंक नंबर सहेजें")));
+        return;
+      }
+    }
+    const clean = assistant.normalize(text);
+    const last4 = matchBankSuffix(clean);
+    if (!last4) {
+      toast(t("Save your bank number / last 4 digits first (or message did not match).", "पहले बैंक नंबर सहेजें (या संदेश मेल नहीं खाया)।"));
+      return;
+    }
+    const parsed = parseSmsText(clean);
+    if (!parsed) {
+      toast(t("No completed debit found in clipboard text.", "कॉपी किए गए संदेश में पूरा डेबिट नहीं मिला।"));
+      return;
+    }
+    const added = mergeIncomingDebits([{ ...parsed, date: todayISO(), accountLast4: last4, source: "sms" }]);
+    toast(added ? t("Logged bank debit", "बैंक डेबिट दर्ज हुआ") : t("Already logged", "पहले से दर्ज है"));
+  }
+
+  async function drainBankDebits(silent = false) {
+    return 0;
   }
 
   async function signInWithGoogle() {
@@ -1575,22 +1621,11 @@
 
     if (kind === "settings") {
       const acct = state.googleAccount;
-      const bankStatusEl = el("small", { class: "muted-note", text: t("On-device bank status: checking…", "फ़ोन पर बैंक स्थिति: जाँच रहे हैं…") });
+      const bankStatusEl = el("small", { class: "muted-note" });
       const refreshBankStatus = async () => {
-        const chrome = window.Capacitor?.Plugins?.BitChrome;
-        if (!chrome?.getBankStatus) {
-          bankStatusEl.textContent = t("Android APK required for SMS & notification access.", "SMS और नोटिफ़िकेशन एक्सेस Android APK में उपलब्ध है।");
-          return;
-        }
-        try {
-          const st = await chrome.getBankStatus();
-          bankStatusEl.textContent = t(
-            `Notifications: ${st.notificationEnabled ? "On" : "Off"} · SMS: ${st.smsGranted ? "On" : "Off"}` + (st.pendingCount ? ` · ${st.pendingCount} pending` : ""),
-            `नोटिफ़िकेशन: ${st.notificationEnabled ? "चालू" : "बंद"} · SMS: ${st.smsGranted ? "चालू" : "बंद"}`
-          );
-        } catch {
-          bankStatusEl.textContent = t("Status unavailable", "स्थिति उपलब्ध नहीं");
-        }
+        bankStatusEl.textContent = state.bankNumbers
+          ? t(`Active filter: ${state.bankNumbers} · Zero sensitive permissions`, `सक्रिय फ़िल्टर: ${state.bankNumbers} · कोई संवेदनशील अनुमति नहीं`)
+          : t("Add your bank last 4 digits to filter shared or pasted SMS.", "शेयर या पेस्ट किए गए SMS के लिए बैंक के आख़िरी 4 अंक जोड़ें।");
       };
 
       const autoLogCheckbox = el("input", {
@@ -1662,7 +1697,7 @@
               ]),
         ]),
         el("div", { class: "card" }, [
-          el("h3", { text: t("Bank auto-log", "बैंक ऑटो-लॉग") }),
+          el("h3", { text: t("Bank debit import", "बैंक डेबिट इम्पोर्ट") }),
           bankStatusEl,
           el("label", { class: "field" }, [
             t("Your bank number or last 4 digits", "आपका बैंक नंबर या आख़िरी 4 अंक"),
@@ -1673,10 +1708,6 @@
               value: state.bankNumbers || "",
               placeholder: "4321, 8890",
             }),
-          ]),
-          el("label", { class: "check-row" }, [
-            autoLogCheckbox,
-            t("Auto-log matching debits", "मेल खाने वाले डेबिट अपने आप दर्ज करें"),
           ]),
           el("div", { class: "btn-row" }, [
             el("button", {
@@ -1694,65 +1725,24 @@
             el("button", {
               type: "button",
               class: "btn-secondary",
-              text: t("Sync", "सिंक"),
+              text: t("Paste SMS", "SMS पेस्ट करें"),
               onclick: async () => {
-                await drainBankDebits(false);
-                await refreshBankStatus();
-              },
-            }),
-          ]),
-          el("div", { class: "btn-row" }, [
-            el("button", {
-              type: "button",
-              class: "btn-secondary",
-              text: t("Notifications", "नोटिफ़िकेशन"),
-              onclick: async () => {
-                const chrome = window.Capacitor?.Plugins?.BitChrome;
-                if (chrome?.openNotificationAccessSettings) {
-                  await chrome.openNotificationAccessSettings().catch(() => {});
-                } else {
-                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
-                }
-              },
-            }),
-            el("button", {
-              type: "button",
-              class: "btn-secondary",
-              text: t("Scan SMS", "SMS स्कैन"),
-              onclick: async (event) => {
-                const chrome = window.Capacitor?.Plugins?.BitChrome;
-                if (!chrome?.scanBankSms) {
-                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
-                  return;
-                }
                 const nums = $("inp-bank-nums")?.value.trim() || "";
                 if (nums !== (state.bankNumbers || "")) {
                   state.bankNumbers = nums;
                   saveState();
                   await syncBankConfig();
                 }
-                const btn = event.currentTarget;
-                btn.disabled = true;
-                try {
-                  const res = await chrome.scanBankSms({ days: 31 });
-                  const added = mergeIncomingDebits(res?.entries || []);
-                  toast(added > 0
-                    ? t(`Imported ${added} debit(s)`, `${added} डेबिट जोड़े गए`)
-                    : t("No new matching bank debits", "कोई नया बैंक डेबिट नहीं मिला"));
-                  await refreshBankStatus();
-                } catch (err) {
-                  toast(String(err?.message || t("Could not scan SMS", "SMS स्कैन नहीं हो सका")));
-                } finally {
-                  btn.disabled = false;
-                }
+                await pasteAndLogBankSms();
+                await refreshBankStatus();
               },
             }),
           ]),
           el("small", {
             class: "muted-note",
             text: t(
-              "Stays strictly on this device. Only completed debits matching your bank number are logged — no OTPs or personal messages.",
-              "सारा डेटा सिर्फ इसी फ़ोन पर रहता है। सिर्फ आपके बैंक नंबर के पूरे डेबिट दर्ज होते हैं — OTP या निजी संदेश नहीं।"
+              "No SMS or notification permission requested — avoids Android’s sensitive-data warning. Share any bank SMS to bit or tap Paste SMS.",
+              "कोई SMS या नोटिफ़िकेशन अनुमति नहीं माँगी जाती — Android की संवेदनशील-डेटा चेतावनी नहीं आएगी। कोई भी बैंक SMS सीधे bit पर शेयर करें या Paste SMS दबाएँ।"
             ),
           }),
         ]),
@@ -2126,9 +2116,32 @@
 
   function applySharedText(text) {
     if (!text) return;
+    const raw = String(text).slice(0, 1500);
+    // Try zero-permission bank debit parser first when a bank number is saved
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (state.bankNumbers && chrome?.parseBankText) {
+      chrome.parseBankText({ text: raw }).then((res) => {
+        if (res?.matched && res.entry && mergeIncomingDebits([res.entry])) {
+          toast(t("Logged shared bank debit", "शेयर किया गया बैंक डेबिट दर्ज हुआ"));
+          return;
+        }
+        viewingChat = true;
+        renderHeaderAndHero();
+        $("composer-input").value = raw;
+        syncSendIcon();
+        $("composer-input").focus();
+      }).catch(() => {
+        viewingChat = true;
+        renderHeaderAndHero();
+        $("composer-input").value = raw;
+        syncSendIcon();
+        $("composer-input").focus();
+      });
+      return;
+    }
     viewingChat = true;
     renderHeaderAndHero();
-    $("composer-input").value = String(text).slice(0, 1500);
+    $("composer-input").value = raw;
     syncSendIcon();
     $("composer-input").focus();
   }

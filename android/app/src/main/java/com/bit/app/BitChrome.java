@@ -1,6 +1,5 @@
 package com.bit.app;
 
-import android.Manifest;
 import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
@@ -15,33 +14,20 @@ import android.net.Uri;
 import android.os.Build;
 import android.provider.ContactsContract;
 import android.provider.Settings;
-import android.provider.Telephony;
 import android.view.Window;
 import androidx.activity.result.ActivityResult;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
-import com.getcapacitor.JSArray;
 import com.getcapacitor.JSObject;
-import com.getcapacitor.PermissionState;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
 import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
-import com.getcapacitor.annotation.Permission;
-import com.getcapacitor.annotation.PermissionCallback;
-import java.util.HashSet;
 import java.util.List;
-import java.util.Set;
-import org.json.JSONArray;
 import org.json.JSONObject;
 
-@CapacitorPlugin(
-    name = "BitChrome",
-    permissions = {
-        @Permission(alias = "sms", strings = { Manifest.permission.READ_SMS })
-    }
-)
+@CapacitorPlugin(name = "BitChrome")
 public class BitChrome extends Plugin {
     private static final int DARK_BACKGROUND = Color.rgb(5, 5, 7);
     static final String WIDGET_PREFS = "bit_widgets";
@@ -216,17 +202,9 @@ public class BitChrome extends Plugin {
         call.resolve(new JSObject().put("cancelled", true));
     }
 
-    private boolean isNotificationListenerEnabled() {
-        Context ctx = getContext();
-        String pkg = ctx.getPackageName();
-        String flat = Settings.Secure.getString(ctx.getContentResolver(), "enabled_notification_listeners");
-        if (flat == null || flat.isEmpty()) return false;
-        for (String item : flat.split(":")) {
-            ComponentName cn = ComponentName.unflattenFromString(item);
-            if (cn != null && pkg.equals(cn.getPackageName())) return true;
-        }
-        return false;
-    }
+    private static final String BANK_PREFS = "bit_bank";
+    private static final String KEY_NUMBERS = "bankNumbers";
+    private static final String KEY_AUTO_LOG = "autoLog";
 
     @PluginMethod
     public void setBankConfig(PluginCall call) {
@@ -234,118 +212,33 @@ public class BitChrome extends Plugin {
         boolean autoLog = Boolean.TRUE.equals(call.getBoolean("autoLog", true));
         List<String> sanitized = BankSmsParser.sanitizeNumbers(numbers);
         String joined = String.join(", ", sanitized);
-        getContext().getSharedPreferences(BitNotificationListener.PREFS, Context.MODE_PRIVATE)
+        getContext().getSharedPreferences(BANK_PREFS, Context.MODE_PRIVATE)
             .edit()
-            .putString(BitNotificationListener.KEY_NUMBERS, joined)
-            .putBoolean(BitNotificationListener.KEY_AUTO_LOG, autoLog)
+            .putString(KEY_NUMBERS, joined)
+            .putBoolean(KEY_AUTO_LOG, autoLog)
             .apply();
         call.resolve(new JSObject().put("numbers", joined).put("count", sanitized.size()).put("autoLog", autoLog));
     }
 
     @PluginMethod
-    public void getBankStatus(PluginCall call) {
-        SharedPreferences prefs = getContext().getSharedPreferences(BitNotificationListener.PREFS, Context.MODE_PRIVATE);
-        int pendingCount = 0;
-        try {
-            pendingCount = new JSONArray(prefs.getString(BitNotificationListener.KEY_PENDING, "[]")).length();
-        } catch (Exception ignored) { }
-        call.resolve(new JSObject()
-            .put("notificationEnabled", isNotificationListenerEnabled())
-            .put("smsGranted", getPermissionState("sms") == PermissionState.GRANTED)
-            .put("numbers", prefs.getString(BitNotificationListener.KEY_NUMBERS, ""))
-            .put("autoLog", prefs.getBoolean(BitNotificationListener.KEY_AUTO_LOG, true))
-            .put("pendingCount", pendingCount));
-    }
-
-    @PluginMethod
-    public void openNotificationAccessSettings(PluginCall call) {
-        Intent intent = new Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-        try {
-            getContext().startActivity(intent);
-        } catch (Exception e) {
-            Intent fallback = new Intent(Settings.ACTION_SETTINGS);
-            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
-            getContext().startActivity(fallback);
-        }
-        call.resolve(new JSObject().put("opened", true));
-    }
-
-    @PluginMethod
-    public void drainPendingDebits(PluginCall call) {
-        SharedPreferences prefs = getContext().getSharedPreferences(BitNotificationListener.PREFS, Context.MODE_PRIVATE);
-        JSArray out = new JSArray();
-        try {
-            JSONArray pending = new JSONArray(prefs.getString(BitNotificationListener.KEY_PENDING, "[]"));
-            for (int i = 0; i < pending.length(); i++) {
-                JSONObject item = pending.optJSONObject(i);
-                if (item != null) out.put(new JSObject(item.toString()));
-            }
-            if (pending.length() > 0) {
-                prefs.edit().putString(BitNotificationListener.KEY_PENDING, "[]").apply();
-            }
-        } catch (Exception ignored) { }
-        call.resolve(new JSObject().put("entries", out));
-    }
-
-    @PluginMethod
-    public void scanBankSms(PluginCall call) {
-        if (getPermissionState("sms") != PermissionState.GRANTED) {
-            requestPermissionForAlias("sms", call, "handleSmsPermission");
-            return;
-        }
-        performSmsScan(call);
-    }
-
-    @PermissionCallback
-    private void handleSmsPermission(PluginCall call) {
-        if (getPermissionState("sms") == PermissionState.GRANTED) {
-            performSmsScan(call);
-        } else {
-            call.reject("SMS permission denied");
-        }
-    }
-
-    private void performSmsScan(PluginCall call) {
-        SharedPreferences prefs = getContext().getSharedPreferences(BitNotificationListener.PREFS, Context.MODE_PRIVATE);
-        List<String> numbers = BankSmsParser.sanitizeNumbers(prefs.getString(BitNotificationListener.KEY_NUMBERS, ""));
+    public void parseBankText(PluginCall call) {
+        String text = call.getString("text", "");
+        SharedPreferences prefs = getContext().getSharedPreferences(BANK_PREFS, Context.MODE_PRIVATE);
+        List<String> numbers = BankSmsParser.sanitizeNumbers(prefs.getString(KEY_NUMBERS, ""));
         if (numbers.isEmpty()) {
             call.reject("Save your bank number or last 4 digits first");
             return;
         }
-        int days = Math.max(1, Math.min(90, call.getInt("days", 31)));
-        long sinceMs = System.currentTimeMillis() - (days * 86_400_000L);
-        JSArray found = new JSArray();
-        Set<String> seen = new HashSet<>();
-        int scanned = 0;
-
-        String[] projection = new String[] { Telephony.Sms.Inbox.BODY, Telephony.Sms.Inbox.DATE };
-        String selection = Telephony.Sms.Inbox.DATE + " >= ?";
-        String[] selectionArgs = new String[] { String.valueOf(sinceMs) };
-        String sortOrder = Telephony.Sms.Inbox.DATE + " DESC";
-
-        try (Cursor cursor = getContext().getContentResolver().query(
-            Telephony.Sms.Inbox.CONTENT_URI, projection, selection, selectionArgs, sortOrder)) {
-            if (cursor != null) {
-                int bodyIdx = cursor.getColumnIndex(Telephony.Sms.Inbox.BODY);
-                int dateIdx = cursor.getColumnIndex(Telephony.Sms.Inbox.DATE);
-                while (cursor.moveToNext() && scanned < 600) {
-                    scanned++;
-                    String body = bodyIdx >= 0 ? cursor.getString(bodyIdx) : "";
-                    long ts = dateIdx >= 0 ? cursor.getLong(dateIdx) : System.currentTimeMillis();
-                    JSONObject parsed = BankSmsParser.parse(body, numbers, ts, "sms");
-                    if (parsed == null) continue;
-                    String key = parsed.optString("dedupeKey", "");
-                    if (!key.isEmpty() && seen.add(key)) {
-                        found.put(new JSObject(parsed.toString()));
-                    }
-                }
-            }
-        } catch (Exception e) {
-            call.reject("Could not read SMS inbox", e);
+        JSONObject parsed = BankSmsParser.parse(text, numbers, System.currentTimeMillis(), "share");
+        if (parsed == null) {
+            call.resolve(new JSObject().put("matched", false));
             return;
         }
-        call.resolve(new JSObject().put("entries", found).put("scannedCount", scanned));
+        try {
+            call.resolve(new JSObject().put("matched", true).put("entry", new JSObject(parsed.toString())));
+        } catch (Exception e) {
+            call.resolve(new JSObject().put("matched", false));
+        }
     }
 
     @PluginMethod
