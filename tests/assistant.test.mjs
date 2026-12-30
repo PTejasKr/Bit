@@ -24,11 +24,15 @@ test('expense drafts require an affirmative statement and a single amount', () =
   assert.deepEqual({ ...assistant.expenseFields('સ્વિગી પર ૨૪૦ રૂપિયા ખર્ચ કર્યા') }, { merchant: 'સ્વિગી', amount: '240' });
   assert.equal(assistant.expenseFields('स्विगी वर २४० रुपये खर्च केले?'), null);
   assert.equal(assistant.expenseFields('स्विगी वर २४० आणि ३०० रुपये खर्च केले'), null);
+  assert.deepEqual({ ...assistant.expenseFields('Log ₹240 at Swiggy') }, { merchant: 'Swiggy', amount: '240' });
+  assert.equal(assistant.expenseFields('Did I spend ₹240 at Swiggy?'), null);
 });
 
 test('navigation opens explicit commands and budget replies use the supplied figures', () => {
   assert.equal(assistant.routeFor('বিল দেখাও'), 'bills');
   assert.equal(assistant.routeFor('Could you explain how to open bills?'), undefined);
+  assert.equal(assistant.spendingCategory('How much did I spend on food this month?'), 'Food');
+  assert.equal(assistant.spendingCategory('How much did I spend on Swiggy?'), null);
   const text = assistant.ledgerReply({ limit: 100, spent: 125, left: -25 }, 'mr-IN', paise => `₹${paise / 100}`);
   assert.match(text, /बजेटपेक्षा जास्त खर्च: ₹0\.25/);
 });

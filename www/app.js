@@ -65,10 +65,10 @@
     return `${neg ? "−" : ""}₹${whole.toLocaleString("en-IN")}${frac ? "." + String(frac).padStart(2, "0") : ""}`;
   }
 
-  function spentThisMonth() {
+  function spentThisMonth(category = null) {
     const month = todayISO().slice(0, 7);
     return state.entries
-      .filter((row) => String(row.date || "").startsWith(month))
+      .filter((row) => String(row.date || "").startsWith(month) && (!category || row.category === category))
       .reduce((sum, row) => sum + row.amountPaise, 0);
   }
 
@@ -337,6 +337,12 @@
     if (assistant.isBudgetQuestion(text)) {
       lastReplyLanguage = replyLanguage;
       pushMessage("bot", assistant.ledgerReply(budgetSnapshot(), replyLanguage, money), t("From your records", "आपके रिकॉर्ड से"), false, replyLanguage);
+      return;
+    }
+    const category = assistant.spendingCategory(text);
+    if (category) {
+      lastReplyLanguage = "en-IN";
+      pushMessage("bot", `${category} this month: ${money(spentThisMonth(category))} spent.`, "From your records", false, "en-IN");
       return;
     }
     const expense = assistant.expenseFields(text);

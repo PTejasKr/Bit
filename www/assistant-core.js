@@ -73,9 +73,21 @@
       || /^(?:कितना खर्च हुआ|कितना बाकी है|किती खर्च झाला|किती उरले|কত খরচ হয়েছে|কত বাকি|કેટલો ખર્ચ થયો|કેટલું બાકી છે|ఎంత ఖర్చు చేశాను|ఎంత మిగిలింది)[?।]?$/u.test(text);
   }
 
+  function spendingCategory(text) {
+    const match = normalize(text).match(/^(?:how much (?:have i spent|did i spend)|what did i spend) (?:on|for) (.+?)(?: this month)?[?.!]?$/i);
+    if (!match) return null;
+    const aliases = {
+      food: 'Food', groceries: 'Food', travel: 'Travel', transport: 'Travel', bills: 'Bills',
+      'auto & home': 'Auto & Home', rent: 'Rent', shopping: 'Shopping', transfers: 'Transfers',
+    };
+    return aliases[match[1].toLowerCase()] || null;
+  }
+
   function expenseFields(text) {
     const clean = normalize(text);
     if (/[?？]|नहीं|नको|নয়|নয়|नइ|નહીં|లేదు/u.test(clean)) return null;
+    const english = clean.match(/^(?:(?:please )?(?:log|record|add)(?: an? expense of)?|(?:i )?(?:spent|paid))\s*(?:₹|inr\s*|rs\.?\s*)?(\d[\d,]*(?:\.\d{1,2})?)\s+(?:on|at|for|to)\s+(.{2,64}?)\.?$/iu);
+    if (english && !/\b(?:not|maybe|or)\b/i.test(english[2])) return { merchant: english[2], amount: english[1] };
     const patterns = [
       /^(.{2,64}?)\s+(?:पर|में|वर|मां)\s+₹?\s*(\d[\d,]*(?:\.\d{1,2})?)\s+(?:(?:रुपये|रुपए|रुपया|रुपयांचा)\s+)?(?:खर्च|खरच)\s+(?:किए|किया|केले|कर्या|झाले)[।.!]?$/u,
       /^(.{2,64}?)(?:তে|এ|\s+জন্য)\s+(\d[\d,]*(?:\.\d{1,2})?)\s+রুপি\s+খরচ\s+করেছি[।.!]?$/u,
@@ -138,5 +150,5 @@
   }
 
   window.bitAssistant = { languages, languageName, speechLanguage, digits, cleanTranscript, normalize,
-    routeFor, languageOf, isBudgetQuestion, expenseFields, ledgerReply, readChatStream };
+    routeFor, languageOf, isBudgetQuestion, spendingCategory, expenseFields, ledgerReply, readChatStream };
 })();
