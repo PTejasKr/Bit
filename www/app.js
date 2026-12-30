@@ -24,6 +24,10 @@
     alternatives: [],
     whatsappGroup: "",
     keepLastSynced: "",
+    googleAccount: null,
+    googleClientId: "",
+    bankNumbers: "",
+    bankAutoLog: true,
     messages: [],
   });
 
@@ -376,6 +380,105 @@
     $("composer-menu").hidden = true;
     $("btn-plus").setAttribute("aria-expanded", "false");
     syncSendIcon();
+  }
+
+  async function syncBankConfig() {
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (!chrome?.setBankConfig) return;
+    try {
+      await chrome.setBankConfig({ numbers: state.bankNumbers || "", autoLog: state.bankAutoLog !== false });
+    } catch {
+      // keep local config intact
+    }
+  }
+
+  function mergeIncomingDebits(incoming) {
+    if (!Array.isArray(incoming) || !incoming.length) return 0;
+    const seen = new Set(state.entries.map((row) => row.dedupeKey || `${row.date}|${row.amountPaise}|${String(row.merchant || "").toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24)}`));
+    const added = [];
+    for (const item of incoming) {
+      const amountPaise = Number(item?.amountPaise);
+      if (!Number.isSafeInteger(amountPaise) || amountPaise <= 0) continue;
+      const date = wallet.isDate(item?.date) ? item.date : todayISO();
+      const merchant = String(item?.merchant || "Bank debit").trim().slice(0, 80);
+      const acct = String(item?.accountLast4 || "").replace(/\D/g, "").slice(-4);
+      const key = item?.dedupeKey || `${date}|${amountPaise}|${acct}|${merchant.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24)}`;
+      const looseKey = `${date}|${amountPaise}|${merchant.toLowerCase().replace(/[^a-z0-9]+/g, "").slice(0, 24)}`;
+      if (seen.has(key) || seen.has(looseKey)) continue;
+      seen.add(key);
+      seen.add(looseKey);
+      added.push({
+        id: item?.id || newExpenseId(),
+        merchant,
+        amountPaise,
+        category: CATEGORIES.includes(item?.category) ? item.category : categorize(merchant),
+        date,
+        accountLast4: acct,
+        source: item?.source || "bank",
+        dedupeKey: key,
+      });
+    }
+    if (!added.length) return 0;
+    if (!updateState({ ...state, entries: [...added, ...state.entries] })) return 0;
+    renderHeaderAndHero();
+    return added.length;
+  }
+
+  async function drainBankDebits(silent = false) {
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (!chrome?.drainPendingDebits) return 0;
+    try {
+      const res = await chrome.drainPendingDebits();
+      const count = mergeIncomingDebits(res?.entries || []);
+      if (count > 0) {
+        toast(count === 1 ? t("Logged 1 bank debit", "1 बैंक डेबिट दर्ज हुआ") : t(`Logged ${count} bank debits`, `${count} बैंक डेबिट दर्ज हुए`));
+      } else if (!silent) {
+        toast(t("No new bank debits waiting", "कोई नया बैंक डेबिट नहीं मिला"));
+      }
+      return count;
+    } catch {
+      return 0;
+    }
+  }
+
+  async function signInWithGoogle() {
+    const clientId = String(state.googleClientId || "").trim();
+    const auth = window.Capacitor?.Plugins?.BitAuth;
+    if (!auth?.signInGoogle) {
+      toast(t("Google Sign-In runs inside the Android APK", "Google लॉगिन Android APK में चलता है"));
+      return false;
+    }
+    if (!clientId || !clientId.endsWith(".apps.googleusercontent.com")) {
+      toast(t("Enter your Google OAuth Web Client ID first", "पहले Google OAuth Web Client ID डालें"));
+      $("inp-google-cid")?.focus();
+      return false;
+    }
+    try {
+      const profile = await auth.signInGoogle({ webClientId: clientId });
+      state.googleAccount = {
+        email: String(profile?.email || ""),
+        displayName: String(profile?.displayName || profile?.givenName || ""),
+        picture: String(profile?.picture || ""),
+        signedInAt: new Date().toISOString(),
+      };
+      saveState();
+      renderHeaderAndHero();
+      toast(t("Signed in with Google", "Google से लॉगिन हुआ"));
+      return true;
+    } catch (err) {
+      toast(String(err?.message || t("Google sign-in cancelled", "Google लॉगिन रद्द हुआ")));
+      return false;
+    }
+  }
+
+  async function signOutGoogle() {
+    const auth = window.Capacitor?.Plugins?.BitAuth;
+    if (auth?.signOutGoogle) {
+      try { await auth.signOutGoogle(); } catch {}
+    }
+    state.googleAccount = null;
+    saveState();
+    toast(t("Signed out", "लॉग आउट हुआ"));
   }
 
   async function syncToKeepNotes() {
@@ -1079,7 +1182,7 @@
           ...showing.map(row => el("div", { class: "list-item" }, [
             el("div", {}, [
               el("strong", { text: row.merchant }),
-              el("small", { text: row.category + " · " + row.date }),
+              el("small", { text: row.category + " · " + row.date + (row.accountLast4 ? ` · XX${row.accountLast4}` : "") + (row.source === "sms" || row.source === "notif" ? " · bank" : "") }),
             ]),
             el("button", {
               type: "button", class: "btn-secondary", text: money(row.amountPaise) + " · " + t("Edit", "बदलें"),
@@ -1390,7 +1493,188 @@
     }
 
     if (kind === "settings") {
+      const acct = state.googleAccount;
+      const bankStatusEl = el("small", { class: "muted-note", text: t("On-device bank status: checking…", "फ़ोन पर बैंक स्थिति: जाँच रहे हैं…") });
+      const refreshBankStatus = async () => {
+        const chrome = window.Capacitor?.Plugins?.BitChrome;
+        if (!chrome?.getBankStatus) {
+          bankStatusEl.textContent = t("Android APK required for SMS & notification access.", "SMS और नोटिफ़िकेशन एक्सेस Android APK में उपलब्ध है।");
+          return;
+        }
+        try {
+          const st = await chrome.getBankStatus();
+          bankStatusEl.textContent = t(
+            `Notifications: ${st.notificationEnabled ? "On" : "Off"} · SMS: ${st.smsGranted ? "On" : "Off"}` + (st.pendingCount ? ` · ${st.pendingCount} pending` : ""),
+            `नोटिफ़िकेशन: ${st.notificationEnabled ? "चालू" : "बंद"} · SMS: ${st.smsGranted ? "चालू" : "बंद"}`
+          );
+        } catch {
+          bankStatusEl.textContent = t("Status unavailable", "स्थिति उपलब्ध नहीं");
+        }
+      };
+
+      const autoLogCheckbox = el("input", {
+        type: "checkbox",
+        onchange: async (e) => {
+          state.bankAutoLog = Boolean(e.target.checked);
+          saveState();
+          await syncBankConfig();
+        },
+      });
+      autoLogCheckbox.checked = state.bankAutoLog !== false;
+
       body.append(
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Google Account", "Google खाता") }),
+          acct?.email
+            ? el("div", { class: "account-row" }, [
+                acct.picture ? el("img", { class: "account-avatar", src: acct.picture, alt: "" }) : null,
+                el("div", { class: "account-info" }, [
+                  el("strong", { text: acct.displayName || acct.email }),
+                  el("small", { text: acct.email }),
+                ]),
+                el("button", {
+                  type: "button",
+                  class: "btn-secondary",
+                  text: t("Sign out", "लॉग आउट"),
+                  onclick: async () => {
+                    await signOutGoogle();
+                    openSheet("settings");
+                  },
+                }),
+              ])
+            : el("div", { class: "pair" }, [
+                el("p", {
+                  class: "muted-note",
+                  text: t(
+                    "Connect your Google account for profile info on this device. Uses Android Credential Manager with your OAuth Web Client ID.",
+                    "इस फ़ोन पर प्रोफ़ाइल जानकारी के लिए Google खाता जोड़ें (Android Credential Manager)।"
+                  ),
+                }),
+                el("label", { class: "field" }, [
+                  "OAuth Web Client ID",
+                  el("input", {
+                    id: "inp-google-cid",
+                    type: "text",
+                    autocomplete: "off",
+                    value: state.googleClientId || "",
+                    placeholder: "123456-abc.apps.googleusercontent.com",
+                    oninput: (e) => { state.googleClientId = e.target.value.trim(); saveState(); },
+                  }),
+                ]),
+                el("div", { class: "btn-row" }, [
+                  el("button", {
+                    type: "button",
+                    class: "btn-primary",
+                    text: t("Sign in with Google", "Google से लॉगिन"),
+                    onclick: async (event) => {
+                      const btn = event.currentTarget;
+                      btn.disabled = true;
+                      try {
+                        const ok = await signInWithGoogle();
+                        if (ok) openSheet("settings");
+                      } finally {
+                        btn.disabled = false;
+                      }
+                    },
+                  }),
+                ]),
+              ]),
+        ]),
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Bank auto-log", "बैंक ऑटो-लॉग") }),
+          bankStatusEl,
+          el("label", { class: "field" }, [
+            t("Your bank number or last 4 digits", "आपका बैंक नंबर या आख़िरी 4 अंक"),
+            el("input", {
+              id: "inp-bank-nums",
+              type: "text",
+              inputmode: "numeric",
+              value: state.bankNumbers || "",
+              placeholder: "4321, 8890",
+            }),
+          ]),
+          el("label", { class: "check-row" }, [
+            autoLogCheckbox,
+            t("Auto-log matching debits", "मेल खाने वाले डेबिट अपने आप दर्ज करें"),
+          ]),
+          el("div", { class: "btn-row" }, [
+            el("button", {
+              type: "button",
+              class: "btn-primary",
+              text: t("Save", "सहेजें"),
+              onclick: async () => {
+                state.bankNumbers = $("inp-bank-nums")?.value.trim() || "";
+                saveState();
+                await syncBankConfig();
+                await refreshBankStatus();
+                toast(state.bankNumbers ? t("Bank number saved", "बैंक नंबर सहेजा गया") : t("Bank filter cleared", "बैंक फ़िल्टर हटाया गया"));
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Sync", "सिंक"),
+              onclick: async () => {
+                await drainBankDebits(false);
+                await refreshBankStatus();
+              },
+            }),
+          ]),
+          el("div", { class: "btn-row" }, [
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Notifications", "नोटिफ़िकेशन"),
+              onclick: async () => {
+                const chrome = window.Capacitor?.Plugins?.BitChrome;
+                if (chrome?.openNotificationAccessSettings) {
+                  await chrome.openNotificationAccessSettings().catch(() => {});
+                } else {
+                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
+                }
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Scan SMS", "SMS स्कैन"),
+              onclick: async (event) => {
+                const chrome = window.Capacitor?.Plugins?.BitChrome;
+                if (!chrome?.scanBankSms) {
+                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
+                  return;
+                }
+                const nums = $("inp-bank-nums")?.value.trim() || "";
+                if (nums !== (state.bankNumbers || "")) {
+                  state.bankNumbers = nums;
+                  saveState();
+                  await syncBankConfig();
+                }
+                const btn = event.currentTarget;
+                btn.disabled = true;
+                try {
+                  const res = await chrome.scanBankSms({ days: 31 });
+                  const added = mergeIncomingDebits(res?.entries || []);
+                  toast(added > 0
+                    ? t(`Imported ${added} debit(s)`, `${added} डेबिट जोड़े गए`)
+                    : t("No new matching bank debits", "कोई नया बैंक डेबिट नहीं मिला"));
+                  await refreshBankStatus();
+                } catch (err) {
+                  toast(String(err?.message || t("Could not scan SMS", "SMS स्कैन नहीं हो सका")));
+                } finally {
+                  btn.disabled = false;
+                }
+              },
+            }),
+          ]),
+          el("small", {
+            class: "muted-note",
+            text: t(
+              "Stays strictly on this device. Only completed debits matching your bank number are logged — no OTPs or personal messages.",
+              "सारा डेटा सिर्फ इसी फ़ोन पर रहता है। सिर्फ आपके बैंक नंबर के पूरे डेबिट दर्ज होते हैं — OTP या निजी संदेश नहीं।"
+            ),
+          }),
+        ]),
         languageSettings(),
         el("div", { class: "card" }, [
           el("fieldset", { class: "theme-options" }, [
@@ -1581,6 +1865,7 @@
           ]),
         ])
       );
+      refreshBankStatus();
     }
   }
 
@@ -1688,7 +1973,12 @@
     $("composer-input").focus();
   }
   window.addEventListener("bit:shared", (event) => applySharedText(event?.detail?.text));
+  window.addEventListener("bit:debit", () => drainBankDebits(true));
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) drainBankDebits(true);
+  });
   window.Capacitor?.Plugins?.BitChrome?.getSharedIntent?.()
     .then((res) => { if (res?.text) applySharedText(res.text); })
     .catch(() => {});
+  syncBankConfig().then(() => drainBankDebits(true));
 })();

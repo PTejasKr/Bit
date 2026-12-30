@@ -215,6 +215,48 @@ body {
   white-space: nowrap;
 }
 
+.account-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+.account-avatar {
+  width: 40px;
+  height: 40px;
+  flex: 0 0 40px;
+  border-radius: 50%;
+  object-fit: cover;
+  border: 1px solid var(--line);
+}
+.account-info {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.account-info strong,
+.account-info small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.account-info small { color: var(--muted); font-size: 0.78rem; }
+.check-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 0.86rem;
+  color: var(--text);
+  cursor: pointer;
+}
+.check-row input {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  accent-color: #9de0e8;
+}
+:root[data-theme="light"] .check-row input { accent-color: #0e0f0c; }
+
 /* ---------- Dark Mode: Neutral Obsidian-Teal Glass (120Hz Android WebView safe) ---------- */
 :root[data-theme="dark"] body {
   background:

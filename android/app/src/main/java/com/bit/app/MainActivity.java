@@ -11,8 +11,25 @@ public class MainActivity extends BridgeActivity {
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(BitChrome.class);
         registerPlugin(BitData.class);
+        registerPlugin(BitAuth.class);
         super.onCreate(savedInstanceState);
+        BitNotificationListener.onNewDebitCallback = () -> {
+            if (getBridge() != null && getBridge().getWebView() != null) {
+                getBridge().getWebView().post(() ->
+                    getBridge().getWebView().evaluateJavascript(
+                        "window.dispatchEvent(new CustomEvent('bit:debit'));",
+                        null
+                    )
+                );
+            }
+        };
         handleIncomingIntent(getIntent(), false);
+    }
+
+    @Override
+    protected void onDestroy() {
+        BitNotificationListener.onNewDebitCallback = null;
+        super.onDestroy();
     }
 
     @Override
