@@ -123,18 +123,37 @@
 
     <form class="composer-card" id="composer-form">
       <div class="composer-menu" id="composer-menu" hidden>
-        <div class="persona-row" role="group" aria-label="Reply style">
-          <button type="button" class="persona-pill" data-persona="calm" aria-pressed="true">Calm</button>
-          <button type="button" class="persona-pill" data-persona="friendly" aria-pressed="false">Friendly</button>
-          <button type="button" class="persona-pill" data-persona="funny" aria-pressed="false">Funny</button>
+        <div class="btn-row" role="group" aria-label="Attach invoice or photo">
+          <button type="button" class="menu-btn" id="btn-camera">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3Z" />
+              <circle cx="12" cy="13" r="3" />
+            </svg>
+            <span data-en="Camera" data-hi="कैमरा">Camera</span>
+          </button>
+          <button type="button" class="menu-btn" id="btn-gallery">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="3" width="18" height="18" rx="3" />
+              <circle cx="8.5" cy="8.5" r="1.5" />
+              <path d="m21 15-5-5L5 21" />
+            </svg>
+            <span data-en="Gallery" data-hi="गैलरी">Gallery</span>
+          </button>
         </div>
-        <div class="menu-hint" id="voice-hint">Tap the mic to speak, or type a message like “Spent ₹240 on Swiggy”.</div>
+        <input type="file" id="inp-camera" accept="image/*" capture="environment" hidden />
+        <input type="file" id="inp-gallery" accept="image/*,application/pdf" hidden />
+      </div>
+
+      <div class="composer-attach" id="composer-attach" hidden>
+        <img id="attach-thumb" alt="" hidden />
+        <span class="attach-name" id="attach-name"></span>
+        <button type="button" class="attach-remove" id="attach-remove" aria-label="Remove attachment">×</button>
       </div>
 
       <div class="composer-row">
         <textarea id="composer-input" rows="1" maxlength="1500" placeholder="Message bit" aria-label="Message bit"></textarea>
         <div class="composer-left">
-          <button type="button" class="round-btn ghost" id="btn-plus" aria-expanded="false" aria-controls="composer-menu" aria-label="Assistant options">
+          <button type="button" class="round-btn ghost" id="btn-plus" aria-expanded="false" aria-controls="composer-menu" aria-label="Attach photo or invoice">
             <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
               <path d="M12 5v14M5 12h14" />
             </svg>

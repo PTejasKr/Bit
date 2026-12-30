@@ -1,22 +1,28 @@
 package com.bit.app;
 
+import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.ComponentName;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
 import android.content.pm.PackageManager;
+import android.database.Cursor;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.net.Uri;
 import android.os.Build;
+import android.provider.ContactsContract;
 import android.provider.Settings;
 import android.view.Window;
+import androidx.activity.result.ActivityResult;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
 import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
+import com.getcapacitor.annotation.ActivityCallback;
 import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "BitChrome")
@@ -124,6 +130,74 @@ public class BitChrome extends Plugin {
         chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
         ctx.startActivity(chooser);
         call.resolve(new JSObject().put("target", "chooser"));
+    }
+
+    @PluginMethod
+    public void shareToWhatsAppNumber(PluginCall call) {
+        String rawPhone = call.getString("phone", "");
+        String text = call.getString("text", "");
+        String digits = rawPhone.replaceAll("[^0-9]", "");
+        if (digits.length() == 10) digits = "91" + digits;
+        if (digits.isEmpty()) {
+            call.reject("Invalid phone number");
+            return;
+        }
+        Context ctx = getContext();
+        PackageManager pm = ctx.getPackageManager();
+        Uri uri = Uri.parse("https://api.whatsapp.com/send?phone=" + digits + "&text=" + Uri.encode(text));
+        Intent view = new Intent(Intent.ACTION_VIEW, uri);
+        view.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        for (String pkg : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                view.setPackage(pkg);
+                ctx.startActivity(view);
+                call.resolve(new JSObject().put("target", pkg).put("phone", digits));
+                return;
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        view.setPackage(null);
+        ctx.startActivity(view);
+        call.resolve(new JSObject().put("target", "browser").put("phone", digits));
+    }
+
+    @PluginMethod
+    public void pickContact(PluginCall call) {
+        Intent intent = new Intent(Intent.ACTION_PICK, ContactsContract.CommonDataKinds.Phone.CONTENT_URI);
+        try {
+            startActivityForResult(call, intent, "handlePickContact");
+        } catch (Exception e) {
+            call.reject("Contacts picker unavailable", e);
+        }
+    }
+
+    @ActivityCallback
+    private void handlePickContact(PluginCall call, ActivityResult result) {
+        if (call == null) return;
+        if (result.getResultCode() != Activity.RESULT_OK || result.getData() == null || result.getData().getData() == null) {
+            call.resolve(new JSObject().put("cancelled", true));
+            return;
+        }
+        Uri contactUri = result.getData().getData();
+        String[] projection = new String[] {
+            ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME,
+            ContactsContract.CommonDataKinds.Phone.NUMBER
+        };
+        try (Cursor cursor = getContext().getContentResolver().query(contactUri, projection, null, null, null)) {
+            if (cursor != null && cursor.moveToFirst()) {
+                int nameIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.DISPLAY_NAME);
+                int numIdx = cursor.getColumnIndex(ContactsContract.CommonDataKinds.Phone.NUMBER);
+                String name = nameIdx >= 0 ? cursor.getString(nameIdx) : "";
+                String phone = numIdx >= 0 ? cursor.getString(numIdx) : "";
+                call.resolve(new JSObject().put("name", name != null ? name.trim() : "").put("phone", phone != null ? phone.trim() : ""));
+                return;
+            }
+        } catch (Exception e) {
+            call.reject("Could not read selected contact", e);
+            return;
+        }
+        call.resolve(new JSObject().put("cancelled", true));
     }
 
     @PluginMethod

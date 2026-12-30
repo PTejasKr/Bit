@@ -20,6 +20,7 @@
     apiKey: "",
     entries: [],
     splits: [],
+    splitMembers: [],
     alternatives: [],
     whatsappGroup: "",
     keepLastSynced: "",
@@ -42,13 +43,16 @@
 
   function saveState(next = state) {
     const { apiKey, ...data } = next;
-    const messages = data.messages.filter(message => !message.pending);
+    const messages = data.messages
+      .filter(message => !message.pending)
+      .map(({ imageUrl, logExpenseAction, ...rest }) => rest);
     localStorage.setItem(STORE_KEY, JSON.stringify({ ...data, messages, ...(!secureKeyLoaded && { apiKey }) }));
   }
 
   let state = loadState();
   let viewingChat = state.messages.length > 0;
   let activeVoice = null;
+  let pendingAttachment = null;
   let lastReplyLanguage = state.messages.slice().reverse().find(message => message.replyLanguage)?.replyLanguage || state.lang;
   let lastBotText = state.messages.slice().reverse().find(message => message.role === "bot" && !message.error)?.text || "";
   let lastRemovedExpense = null;
@@ -290,6 +294,90 @@
     return true;
   }
 
+  function normalizePhoneDigits(raw) {
+    const digits = String(raw || "").replace(/\D/g, "");
+    if (!digits) return "";
+    return digits.length === 10 ? `91${digits}` : digits;
+  }
+
+  async function shareTextToWhatsAppNumber(phone, text) {
+    const digits = normalizePhoneDigits(phone);
+    if (!digits) {
+      return shareTextToWhatsApp(text);
+    }
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (chrome?.shareToWhatsAppNumber) {
+      try {
+        await chrome.shareToWhatsAppNumber({ phone: digits, text });
+        return true;
+      } catch {
+        // fall through to wa.me URL
+      }
+    }
+    window.open(`https://wa.me/${digits}?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
+  async function pickSplitContact() {
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (chrome?.pickContact) {
+      try {
+        const res = await chrome.pickContact();
+        if (!res || res.cancelled) return null;
+        return { name: String(res.name || "").trim(), phone: String(res.phone || "").trim() };
+      } catch {
+        toast(t("Could not open contacts picker", "संपर्क सूची नहीं खुल सकी"));
+        return null;
+      }
+    }
+    return undefined; // signals web fallback
+  }
+
+  function clearPendingAttachment() {
+    if (pendingAttachment?.objectUrl) URL.revokeObjectURL(pendingAttachment.objectUrl);
+    pendingAttachment = null;
+    const chip = $("composer-attach");
+    const thumb = $("attach-thumb");
+    if (chip) chip.hidden = true;
+    if (thumb) { thumb.hidden = true; thumb.removeAttribute("src"); }
+    if ($("inp-camera")) $("inp-camera").value = "";
+    if ($("inp-gallery")) $("inp-gallery").value = "";
+    syncSendIcon();
+  }
+
+  function setPendingAttachment(file) {
+    if (!file) return;
+    if (file.size > 15 * 1024 * 1024) {
+      toast(t("File is too large (max 15 MB)", "फ़ाइल बहुत बड़ी है (अधिकतम 15 MB)"));
+      return;
+    }
+    clearPendingAttachment();
+    const isImage = /^image\//i.test(file.type || "");
+    const objectUrl = isImage ? URL.createObjectURL(file) : "";
+    pendingAttachment = {
+      name: file.name || (isImage ? "invoice.jpg" : "document"),
+      type: file.type || "",
+      size: file.size,
+      isImage,
+      objectUrl,
+    };
+    const chip = $("composer-attach");
+    const thumb = $("attach-thumb");
+    if (thumb) {
+      if (isImage && objectUrl) {
+        thumb.src = objectUrl;
+        thumb.hidden = false;
+      } else {
+        thumb.hidden = true;
+      }
+    }
+    if ($("attach-name")) $("attach-name").textContent = pendingAttachment.name;
+    if (chip) chip.hidden = false;
+    $("composer-menu").hidden = true;
+    $("btn-plus").setAttribute("aria-expanded", "false");
+    syncSendIcon();
+  }
+
   async function syncToKeepNotes() {
     const text = formatSummaryNote();
     if (navigator.share) {
@@ -347,7 +435,14 @@
     container.replaceChildren();
     state.messages.forEach((m) => {
       const bubble = el("div", { class: `msg ${m.role}${m.error ? " error" : ""}` }, [
+        m.imageUrl ? el("img", { class: "msg-attach-img", src: m.imageUrl, alt: m.attachmentName || "Invoice" }) : null,
         m.text,
+        m.logExpenseAction ? el("button", {
+          type: "button",
+          class: "btn-secondary msg-action-btn",
+          text: t("Log expense", "खर्च दर्ज करें"),
+          onclick: () => confirmExpense({ merchant: m.attachmentName ? m.attachmentName.replace(/\.[^.]+$/, "").slice(0, 40) : "", amountPaise: 0, category: "Bills", date: todayISO() }),
+        }) : null,
         m.meta ? el("small", { text: m.meta }) : null,
       ]);
       container.append(bubble);
@@ -356,8 +451,8 @@
     if (viewingChat) feed.scrollTop = feed.scrollHeight;
   }
 
-  function pushMessage(role, text, meta = "", pending = false, replyLanguage) {
-    const message = { role, text, meta, pending, replyLanguage };
+  function pushMessage(role, text, meta = "", pending = false, replyLanguage, extra = {}) {
+    const message = { role, text, meta, pending, replyLanguage, ...extra };
     state.messages.push(message);
     if (state.messages.length > 60) state.messages = state.messages.slice(-60);
     if (role === "bot" && !pending) lastBotText = text;
@@ -462,7 +557,44 @@
 
   async function handlePrompt(raw, detectedLanguage) {
     const text = assistant.normalize(raw || "");
-    if (!text) return;
+    const attached = pendingAttachment;
+    if (!text && !attached) return;
+    if (attached) {
+      viewingChat = true;
+      $("composer-input").value = "";
+      $("composer-input").style.height = "";
+      $("composer-menu").hidden = true;
+      $("btn-plus").setAttribute("aria-expanded", "false");
+      const caption = text || t(`Attached invoice: ${attached.name}`, `संलग्न बिल: ${attached.name}`);
+      pushMessage("user", caption, attached.isImage ? t("Photo attached", "फ़ोटो संलग्न") : attached.name, false, undefined, {
+        imageUrl: attached.isImage ? attached.objectUrl : "",
+        attachmentName: attached.name,
+      });
+      // Clear preview chip without revoking the imageUrl still shown in chat
+      pendingAttachment = null;
+      const chip = $("composer-attach");
+      const thumb = $("attach-thumb");
+      if (chip) chip.hidden = true;
+      if (thumb) { thumb.hidden = true; thumb.removeAttribute("src"); }
+      if ($("inp-camera")) $("inp-camera").value = "";
+      if ($("inp-gallery")) $("inp-gallery").value = "";
+      syncSendIcon();
+
+      if (!text) {
+        pushMessage(
+          "bot",
+          t(
+            `Saved "${attached.name}" in this chat. Tap Log expense below to enter the amount (or type e.g. "Spent ₹420 on electricity bill").`,
+            `"${attached.name}" इस चैट में जोड़ा गया। रकम दर्ज करने के लिए नीचे खर्च दर्ज करें दबाएँ (या लिखें "₹420 बिजली बिल")।`
+          ),
+          t("Invoice attachment · local preview", "बिल संलग्न"),
+          false,
+          state.lang,
+          { logExpenseAction: true, attachmentName: attached.name }
+        );
+        return;
+      }
+    }
     const route = assistant.routeFor(text);
     if (route) {
       $("composer-input").value = "";
@@ -817,10 +949,10 @@
   }
 
   function syncSendIcon() {
-    const hasText = Boolean($("composer-input").value.trim());
-    $("icon-mic").hidden = hasText;
-    $("icon-send").hidden = !hasText;
-    $("btn-send-mic").setAttribute("aria-label", hasText ? t("Send message", "संदेश भेजें") : t("Speak to bit", "bit से बोलें"));
+    const hasContent = Boolean($("composer-input").value.trim() || pendingAttachment);
+    $("icon-mic").hidden = hasContent;
+    $("icon-send").hidden = !hasContent;
+    $("btn-send-mic").setAttribute("aria-label", hasContent ? t("Send message", "संदेश भेजें") : t("Speak to bit", "bit से बोलें"));
   }
 
   /* ---- Slide-up sheets ---- */
@@ -1049,6 +1181,75 @@
     }
 
     if (kind === "split") {
+      const members = Array.isArray(state.splitMembers) ? state.splitMembers : [];
+      const chipsWrap = el("div", { class: "friend-chips", id: "split-friends" });
+      const manualRow = el("div", { class: "manual-friend-row", hidden: "hidden" });
+      const manualName = el("input", { type: "text", placeholder: t("Name", "नाम"), maxlength: 40 });
+      const manualPhone = el("input", { type: "tel", inputmode: "tel", placeholder: t("Phone", "फ़ोन"), maxlength: 20 });
+      manualRow.hidden = true;
+
+      function syncPeopleCount() {
+        const inpN = $("inp-sp-n");
+        if (inpN && members.length > 0) inpN.value = String(Math.min(50, members.length + 1));
+      }
+
+      function renderFriendChips() {
+        chipsWrap.replaceChildren();
+        members.forEach((member, idx) => {
+          const label = member.phone ? `${member.name} · ${member.phone.replace(/\s+/g, "").slice(-4)}` : member.name;
+          chipsWrap.append(el("span", { class: "friend-chip" }, [
+            el("span", { text: label }),
+            el("button", {
+              type: "button",
+              "aria-label": t("Remove ", "हटाएँ ") + member.name,
+              text: "×",
+              onclick: () => {
+                members.splice(idx, 1);
+                state.splitMembers = [...members];
+                saveState();
+                renderFriendChips();
+                syncPeopleCount();
+              },
+            }),
+          ]));
+        });
+        chipsWrap.hidden = members.length === 0;
+      }
+
+      function addFriend(friend) {
+        const name = String(friend?.name || "").trim();
+        const phone = String(friend?.phone || "").trim();
+        if (!name && !phone) return;
+        const clean = { name: name || phone, phone };
+        const dup = members.some((m) => (phone && normalizePhoneDigits(m.phone) === normalizePhoneDigits(phone)) || (!phone && m.name.toLowerCase() === clean.name.toLowerCase()));
+        if (dup) { toast(t("Friend already added", "यह दोस्त पहले से जुड़ा है")); return; }
+        members.push(clean);
+        state.splitMembers = [...members];
+        saveState();
+        renderFriendChips();
+        syncPeopleCount();
+      }
+
+      manualRow.append(
+        manualName,
+        manualPhone,
+        el("button", {
+          type: "button",
+          class: "btn-secondary",
+          text: t("Add", "जोड़ें"),
+          onclick: () => {
+            if (!manualName.value.trim()) { toast(t("Enter a name", "नाम डालें")); return; }
+            addFriend({ name: manualName.value, phone: manualPhone.value });
+            manualName.value = "";
+            manualPhone.value = "";
+            manualRow.hidden = true;
+          },
+        })
+      );
+
+      renderFriendChips();
+      const initialPeople = members.length > 0 ? Math.min(50, members.length + 1) : 2;
+
       body.append(
         el("div", { class: "card" }, [
           el("div", { class: "pair" }, [
@@ -1057,10 +1258,37 @@
               el("input", { id: "inp-sp-total", type: "number", inputmode: "decimal", step: "0.01", placeholder: "1200" }),
             ]),
             el("label", { class: "field" }, [
-              t("People", "लोग"),
-              el("input", { id: "inp-sp-n", type: "number", inputmode: "numeric", min: "2", max: "50", step: "1", value: "2" }),
+              members.length > 0 ? t("People (You + friends)", "लोग (आप + दोस्त)") : t("People", "लोग"),
+              el("input", { id: "inp-sp-n", type: "number", inputmode: "numeric", min: "2", max: "50", step: "1", value: String(initialPeople) }),
             ]),
           ]),
+          el("div", { class: "btn-row" }, [
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("+ Contact", "+ संपर्क"),
+              onclick: async () => {
+                const picked = await pickSplitContact();
+                if (picked === undefined) {
+                  manualRow.hidden = !manualRow.hidden;
+                  if (!manualRow.hidden) manualName.focus();
+                } else if (picked) {
+                  addFriend(picked);
+                }
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("+ Add friend", "+ दोस्त"),
+              onclick: () => {
+                manualRow.hidden = !manualRow.hidden;
+                if (!manualRow.hidden) manualName.focus();
+              },
+            }),
+          ]),
+          chipsWrap,
+          manualRow,
           el("label", { class: "field" }, [
             t("Your UPI ID (optional)", "आपकी UPI ID (वैकल्पिक)"),
             el("input", { id: "inp-sp-vpa", placeholder: "name@bank" }),
@@ -1081,7 +1309,11 @@
                 toast(t("Enter a bill total and 2–50 whole people.", "कुल राशि और 2–50 लोगों की सही संख्या लिखें।"));
                 return;
               }
-              const rows = shares.map((share, i) => `${t("Person", "व्यक्ति")} ${i + 1}: ${money(share)}`);
+              const names = members.length > 0
+                ? [t("You", "आप"), ...members.map((m) => m.name)]
+                : [];
+              const labelFor = (i) => names[i] || `${t("Person", "व्यक्ति")} ${i + 1}`;
+              const rows = shares.map((share, i) => `${labelFor(i)}: ${money(share)}`);
               const shareText = `${t("Bill split", "बिल विभाजन")} (${money(total)}):\n${rows.join("\n")}`;
               state.splits = state.splits || [];
               state.splits.unshift({ id: String(Date.now()), totalPaise: total, people: n, settled: false, date: todayISO() });
@@ -1089,11 +1321,38 @@
               saveState();
               renderWidgets();
               out.append(el("div", { text: shareText, class: "split-result" }));
-              const actions = el("div", { class: "split-actions" });
+
+              const validVpa = vpa && /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(vpa);
+              if (members.length > 0) {
+                const sendList = el("div", { class: "split-send-list" });
+                members.forEach((member, idx) => {
+                  const share = shares[idx + 1];
+                  if (share == null) return;
+                  const am = (share / 100).toFixed(2);
+                  const upiNote = validVpa ? `\nUPI: ${vpa}\nupi://pay?pa=${encodeURIComponent(vpa)}&pn=bit&am=${am}&cu=INR` : "";
+                  const msg = `${t("Hi", "नमस्ते")} ${member.name}, ${t("your share is", "आपका हिस्सा है")} ${money(share)} (${t("total bill", "कुल बिल")} ${money(total)}).${upiNote}`;
+                  sendList.append(el("div", { class: "split-send-row" }, [
+                    el("span", { text: `${member.name} · ${money(share)}` }),
+                    el("button", {
+                      type: "button",
+                      class: "btn-secondary",
+                      text: "WhatsApp",
+                      onclick: () => shareTextToWhatsAppNumber(member.phone, msg),
+                    }),
+                  ]));
+                });
+                out.append(sendList);
+                out.append(el("small", {
+                  class: "muted-note",
+                  text: t("WhatsApp opens each chat pre-filled — tap send to confirm.", "WhatsApp चैट पहले से भरकर खुलेगी — भेजने के लिए टैप करें।"),
+                }));
+              }
+
+              const actions = el("div", { class: "btn-row", style: "margin-top:8px" });
               actions.append(el("button", {
                 type: "button",
                 class: "btn-secondary",
-                text: t("Copy split", "हिस्से कॉपी करें"),
+                text: t("Copy split", "कॉपी करें"),
                 onclick: async () => {
                   try {
                     await navigator.clipboard.writeText(shareText);
@@ -1106,22 +1365,23 @@
               actions.append(el("button", {
                 type: "button",
                 class: "btn-secondary",
-                text: t("Share to WhatsApp", "WhatsApp पर भेजें"),
+                text: t("WhatsApp group", "WhatsApp ग्रुप"),
                 onclick: () => {
                   const prefix = state.whatsappGroup ? `[${state.whatsappGroup}]\n` : "";
                   shareTextToWhatsApp(prefix + shareText);
                 },
               }));
+              out.append(actions);
               const share = shares.at(-1);
-              if (share > 0 && vpa && /^[a-zA-Z0-9._-]+@[a-zA-Z0-9.-]+$/.test(vpa)) {
+              if (share > 0 && validVpa) {
                 const am = (share / 100).toFixed(2);
-                actions.append(el("a", {
+                out.append(el("a", {
                   href: `upi://pay?pa=${encodeURIComponent(vpa)}&pn=bit&am=${am}&cu=INR`,
                   class: "btn-secondary",
+                  style: "margin-top:8px",
                   text: `${t("Open UPI link for", "UPI लिंक खोलें")} ${money(share)}`,
                 }));
               }
-              out.append(actions);
             },
           }),
         ])
@@ -1148,6 +1408,25 @@
               return el("label", { class: "theme-option" }, [radio, label]);
             }),
           ]),
+        ]),
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Tone", "शैली") }),
+          el("div", { class: "btn-row", role: "group", "aria-label": t("AI tone", "AI शैली") }, [
+            ["calm", t("Calm", "शांत")],
+            ["friendly", t("Friendly", "मिलनसार")],
+            ["funny", t("Funny", "मज़ेदार")],
+          ].map(([persona, label]) => el("button", {
+            type: "button",
+            class: "persona-pill",
+            "data-persona": persona,
+            "aria-pressed": String(state.persona === persona),
+            text: label,
+            onclick: () => {
+              state.persona = persona;
+              saveState();
+              renderHeaderAndHero();
+            },
+          }))),
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Assistant & Sharing", "असिस्टेंट और शेयर") }),
@@ -1340,6 +1619,11 @@
     $("composer-menu").hidden = !open;
     $("btn-plus").setAttribute("aria-expanded", String(open));
   });
+  $("btn-camera")?.addEventListener("click", () => $("inp-camera")?.click());
+  $("btn-gallery")?.addEventListener("click", () => $("inp-gallery")?.click());
+  $("inp-camera")?.addEventListener("change", (e) => setPendingAttachment(e.target.files?.[0]));
+  $("inp-gallery")?.addEventListener("change", (e) => setPendingAttachment(e.target.files?.[0]));
+  $("attach-remove")?.addEventListener("click", clearPendingAttachment);
   $("sheet-close").addEventListener("click", closeSheet);
   $("sheet").addEventListener("click", (event) => {
     if (event.target !== event.currentTarget) return;
@@ -1383,7 +1667,7 @@
     }
   });
   $("btn-send-mic").addEventListener("click", () => {
-    if (!$("composer-input").value.trim()) openSheet("voice");
+    if (!$("composer-input").value.trim() && !pendingAttachment) openSheet("voice");
     else handlePrompt($("composer-input").value);
   });
   $("composer-form").addEventListener("submit", (e) => {
