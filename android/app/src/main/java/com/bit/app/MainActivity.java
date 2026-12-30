@@ -10,6 +10,7 @@ public class MainActivity extends BridgeActivity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         registerPlugin(BitChrome.class);
+        registerPlugin(BitData.class);
         super.onCreate(savedInstanceState);
         handleIncomingIntent(getIntent(), false);
     }

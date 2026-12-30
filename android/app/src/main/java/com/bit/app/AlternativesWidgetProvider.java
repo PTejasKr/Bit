@@ -14,7 +14,7 @@ public class AlternativesWidgetProvider extends AppWidgetProvider {
     public void onUpdate(Context ctx, AppWidgetManager mgr, int[] ids) {
         SharedPreferences prefs = ctx.getSharedPreferences(BitChrome.WIDGET_PREFS, Context.MODE_PRIVATE);
         String value = prefs.getString("alternativesValue", "0");
-        String sub = prefs.getString("alternativesSub", "0 alternatives verified");
+        String sub = prefs.getString("alternativesSub", "0 comparisons");
         for (int id : ids) {
             RemoteViews rv = new RemoteViews(ctx.getPackageName(), R.layout.widget_alternatives);
             rv.setTextViewText(R.id.widget_alt_value, value);

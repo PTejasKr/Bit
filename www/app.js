@@ -4,8 +4,13 @@
 
   const STORE_KEY = "bit.wallet.v1";
   const assistant = window.bitAssistant;
+  const wallet = window.bitWallet;
+  const ledger = window.bitLedger;
   const SARVAM_BASE = "https://api.sarvam.ai";
-  const CATEGORIES = ["Food", "Travel", "Bills", "Auto & Home", "Rent", "Shopping", "Transfers"];
+  const CATEGORIES = wallet.categories;
+  const capacitor = window.Capacitor;
+  const nativeData = capacitor?.isPluginAvailable?.("BitData") ? capacitor.Plugins.BitData : null;
+  let secureKeyLoaded = false;
 
   const defaultState = () => ({
     lang: "en-IN",
@@ -13,10 +18,7 @@
     persona: "calm",
     monthlyBudgetPaise: 3000000,
     apiKey: "",
-    entries: [
-      { id: "seed-1", merchant: "Swiggy", category: "Food", amountPaise: 34000, date: todayISO() },
-      { id: "seed-2", merchant: "Uber", category: "Travel", amountPaise: 18500, date: todayISO() },
-    ],
+    entries: [],
     splits: [],
     alternatives: [],
     whatsappGroup: "",
@@ -32,15 +34,16 @@
     try {
       const parsed = JSON.parse(localStorage.getItem(STORE_KEY) || "null");
       if (!parsed) return defaultState();
-      return { ...defaultState(), ...parsed };
+      return { ...defaultState(), ...parsed, entries: wallet.withoutSamples(parsed.entries || []) };
     } catch {
       return defaultState();
     }
   }
 
-  function saveState() {
-    const messages = state.messages.filter(message => !message.pending);
-    localStorage.setItem(STORE_KEY, JSON.stringify({ ...state, messages }));
+  function saveState(next = state) {
+    const { apiKey, ...data } = next;
+    const messages = data.messages.filter(message => !message.pending);
+    localStorage.setItem(STORE_KEY, JSON.stringify({ ...data, messages, ...(!secureKeyLoaded && { apiKey }) }));
   }
 
   let state = loadState();
@@ -48,13 +51,54 @@
   let activeVoice = null;
   let lastReplyLanguage = state.messages.slice().reverse().find(message => message.replyLanguage)?.replyLanguage || state.lang;
   let lastBotText = state.messages.slice().reverse().find(message => message.role === "bot" && !message.error)?.text || "";
+  let lastRemovedExpense = null;
+  let historyOffset = 0;
 
   const $ = (id) => document.getElementById(id);
   const t = (en, hi) => (state.lang === "hi-IN" ? hi : en);
 
+  function updateState(next) {
+    try {
+      saveState(next);
+      state = next;
+      return true;
+    } catch {
+      toast(t("Bit could not save on this device. Your records are unchanged.", "Bit सहेज नहीं सका। आपके रिकॉर्ड पहले जैसे हैं।"));
+      return false;
+    }
+  }
+
+  const nativeKeyReady = nativeData ? (async () => {
+    try {
+      const { value } = await nativeData.readKey();
+      if (!value && state.apiKey) await nativeData.storeKey({ value: state.apiKey });
+      if (!state.apiKey || value) state.apiKey = value;
+      secureKeyLoaded = true;
+      saveState();
+      renderHeaderAndHero();
+    } catch {
+      // A key read failure must leave the user's records available offline.
+    }
+  })() : Promise.resolve();
+
+  async function changeKey(value) {
+    await nativeKeyReady;
+    if (nativeData) {
+      try {
+        await nativeData.storeKey({ value });
+        secureKeyLoaded = true;
+      } catch {
+        toast(t("Could not save the key on this device.", "इस डिवाइस पर कुंजी सहेजी नहीं जा सकी।"));
+        return false;
+      }
+    }
+    return updateState({ ...state, apiKey: value });
+  }
+
   function toPaise(raw) {
-    const clean = assistant.digits(raw ?? "").trim().replace(/,/g, "");
-    if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) return null;
+    const input = assistant.digits(raw ?? "").trim();
+    if (!/^(?:\d+|\d{1,3}(?:,\d{3})+|\d{1,2}(?:,\d{2})*,\d{3})(?:\.\d{1,2})?$/.test(input)) return null;
+    const clean = input.replace(/,/g, "");
     const [whole, frac = ""] = clean.split(".");
     const val = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
     return Number.isSafeInteger(val) && val <= 10 ** 12 ? val : null;
@@ -68,10 +112,10 @@
     return `${neg ? "−" : ""}₹${whole.toLocaleString("en-IN")}${frac ? "." + String(frac).padStart(2, "0") : ""}`;
   }
 
-  function spentThisMonth(category = null) {
+  function spentThisMonth() {
     const month = todayISO().slice(0, 7);
     return state.entries
-      .filter((row) => String(row.date || "").startsWith(month) && (!category || row.category === category))
+      .filter((row) => String(row.date || "").startsWith(month))
       .reduce((sum, row) => sum + row.amountPaise, 0);
   }
 
@@ -145,7 +189,7 @@
       return null;
     }
     const beforeBal = clean.split(/\b(?:avl|avail(?:able)?|closing|bal(?:ance)?)\b/i)[0];
-    const amounts = beforeBal.match(/(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d{1,2})?)/gi) || [];
+    const amounts = beforeBal.match(/(?:INR|Rs\.?|₹)\s*([\d,]+(?:\.\d+)?)/gi) || [];
     if (amounts.length !== 1) return null;
     const num = amounts[0].replace(/(?:INR|Rs\.?|₹|\s)/gi, "");
     const amountPaise = toPaise(num);
@@ -158,10 +202,10 @@
 
   function parseNaturalExpense(text) {
     text = assistant.normalize(text);
-    if (/[?？]|\b(?:not|never|did i|could i|how much)\b/i.test(text)) return null;
+    if (assistant.notCompletedPayment(text) || /[?？]|\b(?:did i|could i|how much)\b/i.test(text)) return null;
     const sms = parseSmsText(text);
     if (sms) return sms;
-    const match = text.match(/\b(?:spent|paid|bought|added)\b[^₹\d]{0,16}(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?:\s*(?:on|for|at|to)\s+([a-zA-Z0-9 &_-]{2,40}))?/i);
+    const match = text.match(/^(?:i\s+)?(?:spent|paid|bought|added)\s+(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?:\s+(?:on|for|at|to)\s+(.{2,80}?))?[.!]?$/iu);
     if (!match) return null;
     const amountPaise = toPaise(match[1]);
     if (!amountPaise) return null;
@@ -181,7 +225,7 @@
     const splitsVal = splitsTotal > 0 ? money(splitsTotal) : String(activeSplits.length);
     const splitsSub = activeSplits.length === 1 ? t("1 active split", "1 सक्रिय बँटवारा") : `${activeSplits.length} ${t("active splits", "सक्रिय बँटवारे")}`;
     const altVal = altSaved > 0 ? money(altSaved) : String(alts.length);
-    const altSub = alts.length === 1 ? t("1 alternative verified", "1 विकल्प पुष्ट") : `${alts.length} ${t("alternatives verified", "विकल्प पुष्ट")}`;
+    const altSub = alts.length === 1 ? t("1 comparison", "1 तुलना") : `${alts.length} ${t("comparisons", "तुलनाएँ")}`;
 
     if ($("widget-budget-label")) $("widget-budget-label").textContent = left < 0 ? t("Over Budget", "बजट से अधिक") : t("Budget Left", "बाकी बजट");
     if ($("widget-budget-val")) $("widget-budget-val").textContent = budgetVal;
@@ -219,7 +263,7 @@
     const alts = state.alternatives || [];
     if (alts.length) {
       const saved = alts.reduce((s, a) => s + Math.max(0, a.savedPaise || 0), 0);
-      lines.push("", `${t("Alternatives sourced", "खोजे गए विकल्प")}: ${alts.length} (${money(saved)} saved)`);
+      lines.push("", `${t("Quote comparisons", "कीमत की तुलना")}: ${alts.length} (${money(saved)} quoted above reference)`);
     }
     return lines.join("\n");
   }
@@ -443,16 +487,29 @@
       pushMessage("bot", assistant.ledgerReply(budgetSnapshot(), replyLanguage, money), t("From your records", "आपके रिकॉर्ड से"), false, replyLanguage);
       return;
     }
-    const category = assistant.spendingCategory(text);
-    if (category) {
-      lastReplyLanguage = "en-IN";
-      pushMessage("bot", `${category} this month: ${money(spentThisMonth(category))} spent.`, "From your records", false, "en-IN");
+    const lookup = ledger.query(text, state.entries, todayISO(), replyLanguage);
+    if (lookup) {
+      const clarification = lookup.unsupported === "time"
+        ? t("Try today, yesterday, this week, last week, this month, last month, all time, or a date like 2026-12-28.",
+            "आज, कल, इस हफ्ते, पिछले हफ्ते, इस महीने, पिछले महीने, या 2026-12-28 जैसी तारीख पूछें।")
+        : t("Name one shop or category, or ask “How much did I spend this month?”",
+            "एक दुकान या श्रेणी बताएँ, या पूछें “इस महीने कितना खर्च हुआ?”");
+      lastReplyLanguage = lookup.unsupported ? state.lang : replyLanguage;
+      pushMessage("bot", lookup.unsupported ? clarification : ledger.reply(lookup, replyLanguage, money),
+        t("From your records", "आपके रिकॉर्ड से"), false, lastReplyLanguage);
+      return;
+    }
+    if (assistant.notCompletedPayment(text) && /\b(?:paid|spent|sent|debited|payment|refund|expense)\b|₹/iu.test(text)) {
+      pushMessage("bot", t("This payment may be incomplete or reversed. No expense was recorded.",
+        "यह भुगतान अधूरा या वापस हुआ हो सकता है। कोई खर्च दर्ज नहीं किया गया।"),
+        t("On-device tools", "फ़ोन पर उपलब्ध"), false, state.lang);
       return;
     }
     const expense = assistant.expenseFields(text);
     const englishExpense = /^(?:i\s+)?(?:log|record|add|spent|paid)\b|\bdebited\b/i.test(text) && parseNaturalExpense(text);
-    if (expense || englishExpense) {
-      confirmExpense({ ... (expense || englishExpense), amountPaise: expense ? toPaise(expense.amount) : englishExpense.amountPaise });
+    const expensePaise = expense ? toPaise(expense.amount) : englishExpense?.amountPaise;
+    if (expensePaise) {
+      confirmExpense({ ...(expense || englishExpense), amountPaise: expensePaise });
       return;
     }
     if (/^split\s+\S.*\s(?:between|among|in|by)\s+\d/i.test(text)) {
@@ -461,6 +518,7 @@
       pushMessage("bot", reply.text, reply.meta, false, state.lang);
       return;
     }
+    await nativeKeyReady;
     if (!state.apiKey.trim()) {
       pushMessage("bot", t("Add your Sarvam key in Settings for general questions. I can still show your budget, log an expense, split a bill, or open a tool.",
         "सामान्य प्रश्नों के लिए सेटिंग्स में अपनी Sarvam कुंजी जोड़ें। मैं अभी भी बजट दिखा सकता हूँ, खर्च जोड़ सकता हूँ या बिल बाँट सकता हूँ।"),
@@ -646,26 +704,116 @@
   }
 
   function confirmExpense(expense) {
-    openSheet("review-expense");
+    const editing = Boolean(expense.id);
+    openSheet(editing ? "edit-expense" : "review-expense");
     const body = $("sheet-body");
     const merchant = el("input", { value: expense.merchant, maxlength: 80 });
     const amount = el("input", { type: "text", inputmode: "decimal", value: expense.amountPaise ? (expense.amountPaise / 100).toFixed(2) : "" });
     const category = el("select", {}, CATEGORIES.map(value => el("option", { value, text: value })));
+    const date = el("input", { type: "date", value: expense.date || todayISO(), max: todayISO() });
     category.value = expense.category || categorize(expense.merchant);
     body.append(el("div", { class: "card" }, [
       el("label", { class: "field" }, [t("Shop or person", "दुकान या व्यक्ति"), merchant]),
-      el("label", { class: "field" }, [t("Amount (₹)", "राशि (₹)"), amount]),
+      el("label", { class: "field" }, [t("Amount (₹)", "रकम (₹)"), amount]),
       el("label", { class: "field" }, [t("Category", "श्रेणी"), category]),
+      el("label", { class: "field" }, [t("Expense date", "खर्च की तारीख"), date]),
       el("button", { type: "button", class: "btn-primary", text: t("Save expense", "खर्च सहेजें"), onclick: () => {
         const name = merchant.value.trim();
         const amountPaise = toPaise(amount.value);
-        if (!name || !amountPaise) { toast(t("Enter a name and a valid amount.", "नाम और सही राशि लिखें।")); return; }
-        state.entries.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), merchant: name, amountPaise, category: category.value, date: todayISO() });
+        if (!name || !amountPaise || !wallet.isDate(date.value) || date.value > todayISO()) {
+          toast(t("Enter a name, a valid amount, and a date up to today.", "नाम, सही रकम और आज तक की तारीख डालें।"));
+          return;
+        }
+        const row = { id: expense.id || newExpenseId(), merchant: name, amountPaise, category: category.value, date: date.value };
+        const entries = editing ? state.entries.map(item => item.id === row.id ? row : item) : [row, ...state.entries];
+        if (!updateState({ ...state, entries })) return;
+        renderHeaderAndHero();
+        if (editing) {
+          openSheet("budget");
+          toast(t("Expense updated", "खर्च अपडेट हुआ"));
+          return;
+        }
         closeSheet();
-        pushMessage("bot", t("Saved", "सहेजा गया") + " " + money(amountPaise) + " · " + name, t("From your records", "आपके रिकॉर्ड से"), false, state.lang);
+        pushMessage("bot", t("Saved", "सहेजा गया") + " " + money(amountPaise) + " · " + name,
+          t("From your records", "आपके रिकॉर्ड से"), false, state.lang);
         lastReplyLanguage = state.lang;
       } }),
+      editing ? el("button", {
+        type: "button", class: "btn-danger", text: t("Remove expense", "खर्च हटाएँ"),
+        onclick: () => confirmAction(t("Remove this expense?", "यह खर्च हटाएँ?"),
+          t("You can undo this from the expense list.", "खर्च सूची से इसे वापस ला सकते हैं।"),
+          t("Remove expense", "खर्च हटाएँ"), () => {
+            if (!updateState({ ...state, entries: state.entries.filter(row => row.id !== expense.id) })) return;
+            lastRemovedExpense = expense;
+            renderHeaderAndHero();
+            openSheet("budget");
+          }, () => confirmExpense(expense)),
+      }) : null,
     ]));
+  }
+
+  function newExpenseId() {
+    return crypto.randomUUID?.() || "expense-" + Date.now() + "-" + crypto.getRandomValues(new Uint32Array(1))[0];
+  }
+
+  function confirmAction(title, detail, label, action, cancel, destructive = true) {
+    const body = $("sheet-body");
+    $("sheet-title").textContent = title;
+    $("sheet").dataset.view = "confirm";
+    body.replaceChildren(el("div", { class: "card" }, [
+      el("p", { class: "muted-note", text: detail }),
+      el("button", { type: "button", class: destructive ? "btn-danger" : "btn-primary", text: label, onclick: action }),
+      el("button", { type: "button", class: "btn-secondary", text: t("Cancel", "रद्द करें"), onclick: cancel }),
+    ]));
+    body.scrollTop = 0;
+    $("sheet-title").focus();
+  }
+
+  async function exportBackup() {
+    try {
+      const text = wallet.backup(state);
+      const name = "bit-backup-" + todayISO() + ".json";
+      if (nativeData) {
+        const { saved } = await nativeData.saveBackup({ name, text });
+        if (saved) toast(t("Backup saved", "बैकअप सहेजा गया"));
+        return;
+      }
+      const download = URL.createObjectURL(new Blob([text], { type: "application/json" }));
+      const link = el("a", { href: download, download: name });
+      $("sheet-body").append(link);
+      link.click();
+      link.remove();
+      setTimeout(() => URL.revokeObjectURL(download), 1500);
+    } catch {
+      toast(t("Could not save the backup.", "बैकअप सहेजा नहीं जा सका।"));
+    }
+  }
+
+  async function previewBackup(file) {
+    if (!file) return;
+    let recovered;
+    try {
+      if (file.size > wallet.maxFileSize) throw new Error("Backup too large");
+      recovered = wallet.restore(await file.text());
+    } catch {
+      toast(t("This file is not a valid Bit backup.", "यह मान्य Bit बैकअप फ़ाइल नहीं है।"));
+      return;
+    }
+    if (!$("sheet").open || $("sheet").dataset.view !== "settings") return;
+    const count = recovered.entries.length;
+    confirmAction(t("Restore Bit backup?", "Bit बैकअप से वापस लाएँ?"),
+      t("Expenses in backup: " + count + ". Bit will add missing entries and keep your current entries. An empty ledger uses the backup budget.",
+        "बैकअप में " + count + " खर्च हैं। छूटे खर्च जुड़ेंगे और मौजूदा खर्च रहेंगे। खाली खाते में बैकअप का बजट लगेगा।"),
+      t("Restore backup", "बैकअप वापस लाएँ"), () => {
+        const ids = new Set(state.entries.map(row => row.id));
+        const missing = recovered.entries.filter(row => !ids.has(row.id));
+        const monthlyBudgetPaise = state.entries.length ? state.monthlyBudgetPaise : recovered.monthlyBudgetPaise;
+        if (!updateState({ ...state, monthlyBudgetPaise, entries: [...state.entries, ...missing] })) return;
+        historyOffset = 0;
+        renderHeaderAndHero();
+        openSheet("budget");
+        toast(t("Restored " + missing.length + " expenses", missing.length + " खर्च वापस आए"));
+      }, () => openSheet("settings"), false);
   }
 
   function syncSendIcon() {
@@ -685,6 +833,7 @@
       language: t("Assistant language", "सहायक की भाषा"),
       voice: t("Talk to bit", "bit से बोलें"),
       "review-expense": t("Review expense", "खर्च की पुष्टि करें"),
+      "edit-expense": t("Edit expense", "खर्च बदलें"),
     };
     closeVoice();
     $("sheet").dataset.view = kind;
@@ -706,6 +855,9 @@
       }, [el("span")]);
       setMeter(meter, fill, used);
 
+      const ordered = state.entries.slice().sort((a, b) => b.date.localeCompare(a.date));
+      historyOffset = Math.min(historyOffset, Math.max(0, Math.floor((ordered.length - 1) / 10) * 10));
+      const showing = ordered.slice(historyOffset, historyOffset + 10);
       body.append(
         el("div", { class: "card" }, [
           el("div", { class: "stat-row" }, [
@@ -726,8 +878,8 @@
             onclick: () => {
               const val = toPaise($("inp-budget").value);
               if (!val) { toast(t("Enter a valid amount", "सही राशि लिखें")); return; }
-              state.monthlyBudgetPaise = val;
-              saveState(); renderHeaderAndHero(); openSheet("budget");
+              if (!updateState({ ...state, monthlyBudgetPaise: val })) return;
+              renderHeaderAndHero(); openSheet("budget");
               toast(t("Budget updated", "बजट अपडेट हुआ"));
             },
           }),
@@ -754,31 +906,61 @@
             text: t("Save expense", "खर्च सहेजें"),
             onclick: () => {
               const rawName = $("inp-exp-name").value.trim();
-              const parsed = parseSmsText(rawName);
+              const isBankMessage = /\b(?:debited|credited|paid|pending|failed|declined|withdrawn|refund(?:ed)?|reversed)\b/i.test(rawName)
+                && /\d/u.test(assistant.normalize(rawName));
+              const parsed = isBankMessage && parseSmsText(assistant.normalize(rawName));
+              if (isBankMessage && !parsed) {
+                toast(t("Could not verify a completed debit in this message. No expense was saved.",
+                  "इस संदेश में पूरा भुगतान नहीं मिला। कोई खर्च सहेजा नहीं गया।"));
+                return;
+              }
               const merchant = parsed ? parsed.merchant : rawName;
               const amountPaise = parsed ? parsed.amountPaise : toPaise($("inp-exp-amt").value);
               const category = parsed ? parsed.category : $("inp-exp-cat").value;
-              if (!merchant || !amountPaise) { toast(t("Enter shop name and amount", "नाम और राशि भरें")); return; }
-              state.entries.unshift({
-                id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()),
-                merchant, amountPaise, category, date: todayISO(),
-              });
-              saveState(); renderHeaderAndHero(); openSheet("budget");
+              if (!merchant || merchant.length > 80 || !amountPaise) {
+                toast(t("Enter a shop name and a valid amount.", "दुकान का नाम और सही रकम डालें।"));
+                return;
+              }
+              const row = { id: newExpenseId(), merchant, amountPaise, category, date: todayISO() };
+              if (!updateState({ ...state, entries: [row, ...state.entries] })) return;
+              historyOffset = 0;
+              renderHeaderAndHero(); openSheet("budget");
               toast(t("Expense saved", "खर्च सहेजा गया"));
             },
           }),
         ]),
         el("div", { class: "card" }, [
-          el("h3", { text: t("Recent entries", "हाल के खर्च") }),
-          ...state.entries.slice(0, 10).map((row) =>
-            el("div", { class: "list-item" }, [
-              el("div", {}, [
-                el("strong", { text: row.merchant }),
-                el("small", { text: `${row.category} · ${row.date}` }),
-              ]),
-              el("strong", { text: money(row.amountPaise) }),
-            ])
-          ),
+          el("h3", { text: t("Expenses", "खर्च") }),
+          lastRemovedExpense ? el("button", {
+            type: "button", class: "btn-secondary", text: t("Undo last removal", "पिछला हटाया खर्च वापस लाएँ"),
+            onclick: () => {
+              const row = lastRemovedExpense;
+              if (!row) return;
+              const entries = state.entries.some(item => item.id === row.id) ? state.entries : [...state.entries, row];
+              if (!updateState({ ...state, entries })) return;
+              lastRemovedExpense = null;
+              renderHeaderAndHero(); openSheet("budget");
+              toast(t("Expense restored", "खर्च वापस आया"));
+            },
+          }) : null,
+          showing.length ? null : el("p", { class: "muted-note", text: t("No expenses yet.", "अभी कोई खर्च नहीं है।") }),
+          ...showing.map(row => el("div", { class: "list-item" }, [
+            el("div", {}, [
+              el("strong", { text: row.merchant }),
+              el("small", { text: row.category + " · " + row.date }),
+            ]),
+            el("button", {
+              type: "button", class: "btn-secondary", text: money(row.amountPaise) + " · " + t("Edit", "बदलें"),
+              "aria-label": t("Edit expense for ", "खर्च बदलें ") + row.merchant,
+              onclick: () => confirmExpense(row),
+            }),
+          ])),
+          ordered.length > 10 ? el("div", { class: "pair" }, [
+            historyOffset > 0 ? el("button", { type: "button", class: "btn-secondary", text: t("Newer", "नए खर्च"),
+              onclick: () => { historyOffset -= 10; openSheet("budget"); } }) : null,
+            historyOffset + 10 < ordered.length ? el("button", { type: "button", class: "btn-secondary", text: t("Older", "पुराने खर्च"),
+              onclick: () => { historyOffset += 10; openSheet("budget"); } }) : null,
+          ]) : null,
         ])
       );
       return;
@@ -798,7 +980,7 @@
               el("input", { id: "inp-q-quoted", type: "number", inputmode: "decimal", step: "0.01", placeholder: "154" }),
             ]),
             el("label", { class: "field" }, [
-              t("Fair MRP / ref (₹)", "सही MRP (₹)"),
+              t("Your reference price (₹)", "आपकी संदर्भ कीमत (₹)"),
               el("input", { id: "inp-q-fair", type: "number", inputmode: "decimal", step: "0.01", placeholder: "54" }),
             ]),
           ]),
@@ -808,27 +990,27 @@
             class: "btn-primary",
             text: t("Check difference", "अंतर जाँचें"),
             onclick: () => {
-              const name = $("inp-q-name").value.trim() || t("this item", "इस मद");
               const quoted = toPaise($("inp-q-quoted").value);
-              const fair = toPaise($("inp-q-fair").value);
-              if (!quoted || !fair) { toast(t("Enter both amounts", "दोनों राशियाँ भरें")); return; }
-              const diff = quoted - fair;
-              const out = $("bill-check-out");
-              if (diff > 0) {
-                const msg = t(
-                  `Overcharged by ${money(diff)} on ${name}. Polite reply: “The listed MRP for ${name} is ${money(fair)}. Could you revise the quote from ${money(quoted)}?”`,
-                  `${name} पर ${money(diff)} ज़्यादा हैं। संदेश: “${name} की MRP ${money(fair)} है। क्या बिल ${money(quoted)} से कम कर सकते हैं?”`
-                );
-                state.alternatives = state.alternatives || [];
-                state.alternatives.unshift({ name, savedPaise: diff, quotedPaise: quoted, fairPaise: fair, date: todayISO() });
-                state.alternatives = state.alternatives.slice(0, 50);
-                saveState();
-                renderWidgets();
-                out.textContent = msg;
-                lastBotText = msg;
-              } else {
-                out.textContent = t(`Fair quote! ${money(quoted)} is at or below ${money(fair)}.`, `सही कीमत! ${money(quoted)}, ${money(fair)} के अंदर है।`);
+              const reference = toPaise($("inp-q-fair").value);
+              if (quoted === null || reference === null) {
+                $("bill-check-out").textContent = "";
+                toast(t("Enter both amounts", "दोनों रकम डालें"));
+                return;
               }
+              const diff = quoted - reference;
+              if (diff > 0) {
+                const name = $("inp-q-name").value.trim() || t("Item", "मद");
+                const comparison = { name, savedPaise: diff, quotedPaise: quoted, fairPaise: reference, date: todayISO() };
+                if (updateState({ ...state, alternatives: [comparison, ...state.alternatives].slice(0, 50) })) renderWidgets();
+              }
+              const comparison = diff === 0 ? t("The quote matches your reference price.", "कोटेशन और आपकी संदर्भ कीमत बराबर हैं।")
+                : diff > 0 ? t("The quote is " + money(diff) + " above your reference price.",
+                    "कोटेशन आपकी संदर्भ कीमत से " + money(diff) + " अधिक है।")
+                  : t("The quote is " + money(-diff) + " below your reference price.",
+                    "कोटेशन आपकी संदर्भ कीमत से " + money(-diff) + " कम है।");
+              const message = comparison + " " + t("Based on the prices you entered.", "यह तुलना आपकी दर्ज कीमतों पर आधारित है।");
+              $("bill-check-out").textContent = message;
+              lastBotText = message;
             },
           }),
         ]),
@@ -1016,7 +1198,7 @@
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Home Screen Widgets", "होम स्क्रीन विजेट्स") }),
-          el("p", { class: "muted-note", text: t("Pin live Sotto-style widgets for Budget Left, Splits, and Alternatives Sourced.", "होम स्क्रीन पर Budget Left, Splits और Alternatives विजेट जोड़ें।") }),
+          el("p", { class: "muted-note", text: t("Pin live Sotto-style widgets for Budget Left, Splits, and Quote comparisons.", "होम स्क्रीन पर Budget Left, Splits और Alternatives विजेट जोड़ें।") }),
           ...[
             ["budget", t("Pin Budget Left widget", "Budget Left विजेट जोड़ें")],
             ["splits", t("Pin Splits widget", "Splits विजेट जोड़ें")],
@@ -1039,6 +1221,17 @@
           ),
         ]),
         el("div", { class: "card" }, [
+          el("h3", { text: t("Backup & recovery", "बैकअप और रिकवरी") }),
+          el("p", { class: "muted-note", text: t(
+            "Save your budget and expenses to a file you can restore later. Keep the file somewhere private.",
+            "बजट और खर्च की फ़ाइल सहेजें ताकि बाद में वापस ला सकें। फ़ाइल को निजी जगह रखें।") }),
+          el("button", { type: "button", class: "btn-secondary", text: t("Save backup file", "बैकअप फ़ाइल सहेजें"), onclick: exportBackup }),
+          el("label", { class: "field" }, [
+            t("Choose a Bit backup to restore", "वापस लाने के लिए Bit बैकअप चुनें"),
+            el("input", { type: "file", accept: ".json,application/json", onchange: event => previewBackup(event.target.files[0]) }),
+          ]),
+        ]),
+        el("div", { class: "card" }, [
           el("h3", { text: t("Sarvam AI Key (stored only on this device)", "Sarvam AI कुंजी (सिर्फ इसी फोन पर सेव)") }),
           el("p", {
             class: "muted-note",
@@ -1056,22 +1249,35 @@
               type: "button",
               class: "btn-primary",
               text: t("Save key", "कुंजी सहेजें"),
-              onclick: () => {
-                state.apiKey = $("inp-api-key").value.trim();
-                saveState(); renderHeaderAndHero();
-                toast(state.apiKey ? t("Sarvam key saved", "Sarvam कुंजी सहेजी गई") : t("Key cleared", "कुंजी हटाई गई"));
-                closeSheet();
+              onclick: async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                  if (!await changeKey($("inp-api-key").value.trim())) return;
+                  renderHeaderAndHero();
+                  closeSheet();
+                  toast(state.apiKey ? t("Sarvam key saved", "Sarvam कुंजी सहेजी गई") : t("Key cleared", "कुंजी हट गई"));
+                } finally {
+                  button.disabled = false;
+                }
               },
             }),
             el("button", {
               type: "button",
               class: "btn-danger",
               text: t("Clear key", "कुंजी हटाएँ"),
-              onclick: () => {
-                state.apiKey = "";
-                $("inp-api-key").value = "";
-                saveState(); renderHeaderAndHero();
-                toast(t("Key cleared", "कुंजी हटाई गई"));
+              onclick: async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                  if (!await changeKey("")) return;
+                  const field = $("inp-api-key");
+                  if (field) field.value = "";
+                  renderHeaderAndHero();
+                  toast(t("Key cleared", "कुंजी हट गई"));
+                } finally {
+                  button.disabled = false;
+                }
               },
             }),
           ]),
@@ -1082,26 +1288,39 @@
             type: "button",
             class: "btn-secondary",
             text: t("Clear chat history", "चैट साफ़ करें"),
-            onclick: () => {
-              state.messages = [];
-              viewingChat = false;
-              lastBotText = "";
-              saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
-            },
+            onclick: () => confirmAction(t("Clear chat history?", "चैट इतिहास साफ़ करें?"),
+              t("Your expense records are kept.", "आपके खर्च रिकॉर्ड रहेंगे।"),
+              t("Clear chat history", "चैट इतिहास साफ़ करें"), () => {
+                if (!updateState({ ...state, messages: [] })) return;
+                viewingChat = false;
+                lastBotText = "";
+                renderHeaderAndHero(); renderMessages(); closeSheet();
+              }, () => openSheet("settings")),
           }),
           el("button", {
             type: "button",
             class: "btn-danger",
             text: t("Reset all app data", "सारा डेटा रीसेट करें"),
-            onclick: () => {
-              const keepKey = state.apiKey;
-              state = defaultState();
-              viewingChat = false;
-              lastBotText = "";
-              state.apiKey = keepKey;
-              saveState(); renderHeaderAndHero(); renderMessages(); closeSheet();
-              toast(t("App data reset", "डेटा रीसेट हुआ"));
-            },
+            onclick: () => confirmAction(t("Reset all Bit data?", "Bit का सारा डेटा रीसेट करें?"),
+              t("This removes your budget, expenses, chat and Sarvam key. Save a backup first if you need your records later.",
+                "बजट, खर्च, चैट और Sarvam कुंजी हटेंगी। रिकॉर्ड रखने के लिए पहले बैकअप सहेजें।"),
+              t("Reset all app data", "सारा डेटा रीसेट करें"), async event => {
+                const button = event.currentTarget;
+                button.disabled = true;
+                try {
+                  if (!await changeKey("") || !updateState(defaultState())) return;
+                  historyOffset = 0;
+                  lastRemovedExpense = null;
+                  viewingChat = false;
+                  lastBotText = "";
+                  lastReplyLanguage = state.lang;
+                  window.bitAppearance.setPreference("system");
+                  renderHeaderAndHero(); renderMessages(); closeSheet();
+                  toast(t("App data reset", "ऐप डेटा रीसेट हुआ"));
+                } finally {
+                  button.disabled = false;
+                }
+              }, () => openSheet("settings")),
           }),
         ])
       );

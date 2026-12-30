@@ -31,8 +31,8 @@ test('expense drafts require an affirmative statement and a single amount', () =
 test('navigation opens explicit commands and budget replies use the supplied figures', () => {
   assert.equal(assistant.routeFor('বিল দেখাও'), 'bills');
   assert.equal(assistant.routeFor('Could you explain how to open bills?'), undefined);
-  assert.equal(assistant.spendingCategory('How much did I spend on food this month?'), 'Food');
-  assert.equal(assistant.spendingCategory('How much did I spend on Swiggy?'), null);
+  assert.equal(assistant.expenseFields('Paid ₹650 to City Mart but the payment failed'), null);
+  assert.equal(assistant.expenseFields('Paid ₹245.509 to Swiggy'), null);
   const text = assistant.ledgerReply({ limit: 100, spent: 125, left: -25 }, 'mr-IN', paise => `₹${paise / 100}`);
   assert.match(text, /बजेटपेक्षा जास्त खर्च: ₹0\.25/);
 });

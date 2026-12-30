@@ -15,6 +15,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
 
       - uses: actions/setup-node@v4
         with:
@@ -43,22 +45,59 @@ jobs:
           npm test
 
       - name: Build debug APK
+        if: github.ref_type != 'tag'
         run: npm run build:apk
+
+      - name: Build signed release APK
+        if: github.event_name == 'push' && startsWith(github.ref, 'refs/tags/v')
+        env:
+          BIT_SIGNING_KEYSTORE_B64: ${{ secrets.BIT_SIGNING_KEYSTORE_B64 }}
+          BIT_SIGNING_PASSWORD: ${{ secrets.BIT_SIGNING_PASSWORD }}
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REF_NAME" = "v$(node -p 'require("./package.json").version')"
+          test -n "$BIT_SIGNING_KEYSTORE_B64" && test -n "$BIT_SIGNING_PASSWORD"
+          export BIT_SIGNING_KEYSTORE="$RUNNER_TEMP/bit-release.p12"
+          umask 077
+          trap 'rm -f -- "$BIT_SIGNING_KEYSTORE"' EXIT
+          printf '%s' "$BIT_SIGNING_KEYSTORE_B64" | base64 --decode > "$BIT_SIGNING_KEYSTORE"
+          unset BIT_SIGNING_KEYSTORE_B64
+          npm run build:release
 
       - name: Verify APK signature and bundled web files
         run: |
+          set -euo pipefail
           apk=android/app/build/outputs/apk/debug/app-debug.apk
-          "$BIT_ANDROID_SDK/build-tools/35.0.0/apksigner" verify "$apk"
-          for asset in index.html styles.css sotto.css appearance.js assistant-core.js voice-capture.js voice-pcm.js app.js; do
+          output=bit-debug.apk
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            apk=android/app/build/outputs/apk/release/app-release.apk
+            output=bit-android.apk
+          fi
+          verifier="$BIT_ANDROID_SDK/build-tools/35.0.0/apksigner"
+          "$verifier" verify "$apk"
+          if [[ "$GITHUB_REF_TYPE" == tag ]]; then
+            "$verifier" verify --print-certs "$apk" | awk -F ': ' '/Signer #1 certificate SHA-256 digest:/ {print $2}' | cmp scripts/bit-release-signer.txt -
+            badging=$("$BIT_ANDROID_SDK/build-tools/35.0.0/aapt" dump badging "$apk")
+            grep -F "package: name='com.bit.app.release'" <<< "$badging"
+            grep -F "versionName='${GITHUB_REF_NAME#v}'" <<< "$badging"
+            grep -F "launchable-activity: name='com.bit.app.MainActivity'" <<< "$badging"
+            if grep -Fq 'application-debuggable' <<< "$badging"; then
+              echo "Release APK must not be debuggable"
+              exit 1
+            fi
+          fi
+          for asset in index.html styles.css sotto.css appearance.js wallet.js assistant-core.js ledger.js voice-capture.js voice-pcm.js app.js; do
             unzip -p "$apk" "assets/public/$asset" | cmp "www/$asset" -
           done
-          cp "$apk" bit-debug.apk
+          cp "$apk" "$output"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: bit-apk
-          path: bit-debug.apk
+          path: |
+            bit-debug.apk
+            bit-android.apk
           if-no-files-found: error
 
       - name: Attach verified APK to a preview release
@@ -67,4 +106,4 @@ jobs:
         with:
           prerelease: true
           fail_on_unmatched_files: true
-          files: bit-debug.apk
+          files: bit-android.apk

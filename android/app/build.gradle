@@ -1,14 +1,17 @@
 apply plugin: 'com.android.application'
 
+def releaseKeystore = System.getenv('BIT_SIGNING_KEYSTORE')
+def releasePassword = System.getenv('BIT_SIGNING_PASSWORD')
+
 android {
     namespace "com.bit.app"
     compileSdk rootProject.ext.compileSdkVersion
     defaultConfig {
-        applicationId "com.bit.app"
+        applicationId "com.bit.app.release"
         minSdkVersion rootProject.ext.minSdkVersion
         targetSdkVersion rootProject.ext.targetSdkVersion
-        versionCode 7
-        versionName "1.1.0"
+        versionCode 8
+        versionName "1.1.1"
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         aaptOptions {
              // Files and dirs to omit from the packaged assets dir, modified to accommodate modern web apps.
@@ -16,8 +19,23 @@ android {
             ignoreAssetsPattern '!.svn:!.git:!.ds_store:!*.scc:.*:!CVS:!thumbs.db:!picasa.ini:!*~'
         }
     }
+    signingConfigs {
+        if (releaseKeystore && releasePassword) {
+            release {
+                storeFile file(releaseKeystore)
+                storeType 'PKCS12'
+                storePassword releasePassword
+                keyAlias 'bit-release'
+                keyPassword releasePassword
+            }
+        }
+    }
     buildTypes {
+        debug {
+            applicationIdSuffix '.debug'
+        }
         release {
+            if (releaseKeystore && releasePassword) signingConfig signingConfigs.release
             minifyEnabled false
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
         }

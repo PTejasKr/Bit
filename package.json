@@ -1,11 +1,12 @@
 {
   "name": "bit",
-  "version": "1.1.0",
+  "version": "1.1.1",
   "private": true,
   "description": "bit — obsidian & cyan 8-bit rupee AI money assistant for Android",
   "scripts": {
     "sync": "npx cap sync android",
     "build:apk": "npm run sync && node scripts/build-apk.mjs",
+    "build:release": "npm run sync && node scripts/build-apk.mjs --release",
     "test": "node --check www/app.js && node --test"
   },
   "dependencies": {
