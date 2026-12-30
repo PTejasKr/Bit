@@ -12,6 +12,7 @@
   const nativeData = capacitor?.isPluginAvailable?.("BitData") ? capacitor.Plugins.BitData : null;
   let secureKeyLoaded = false;
 
+  const FONT_KEY = "bit.font.v1";
   const defaultState = () => ({
     lang: "en-IN",
     assistantLanguage: "auto",
@@ -504,6 +505,85 @@
     }
   }
 
+  function activeLangBadge() {
+    const chosen = state.assistantLanguage || "auto";
+    if (chosen === "auto") return state.lang === "hi-IN" ? "हिन्दी" : "English";
+    const full = assistant.languageName(chosen);
+    return full.split(" · ")[0] || full;
+  }
+
+  async function applySavedFont() {
+    let pref = { preset: "jakarta", name: "", dataUrl: "" };
+    try {
+      pref = { ...pref, ...JSON.parse(localStorage.getItem(FONT_KEY) || "{}") };
+    } catch { }
+    if (pref.preset === "system") {
+      document.documentElement.style.setProperty("--font-ui", 'system-ui, -apple-system, "Segoe UI", sans-serif');
+      return pref;
+    }
+    if (pref.preset === "mono") {
+      document.documentElement.style.setProperty("--font-ui", '"JetBrains Mono", ui-monospace, monospace');
+      return pref;
+    }
+    if (pref.preset === "custom" && pref.dataUrl) {
+      try {
+        const face = new FontFace("BitCustomFont", `url(${pref.dataUrl})`);
+        await face.load();
+        document.fonts.add(face);
+        document.documentElement.style.setProperty("--font-ui", '"BitCustomFont", system-ui, sans-serif');
+        return pref;
+      } catch {
+        // fall through to default
+      }
+    }
+    document.documentElement.style.setProperty("--font-ui", '"Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif');
+    return pref;
+  }
+
+  function saveFontPref(pref) {
+    try {
+      localStorage.setItem(FONT_KEY, JSON.stringify(pref));
+      return true;
+    } catch {
+      toast(t("Font file is too large to save on this device.", "यह फ़ॉन्ट फ़ाइल सहेजने के लिए बहुत बड़ी है।"));
+      return false;
+    }
+  }
+
+  function renderPixelSplash() {
+    const splash = $("pixel-splash");
+    const grid = $("pixel-grid");
+    if (!splash || !grid) return;
+    if (sessionStorage.getItem("bit.splash.seen") === "1") return;
+    grid.replaceChildren();
+    for (let i = 0; i < 160; i++) {
+      const cell = document.createElement("span");
+      cell.className = "pixel-cell";
+      cell.style.animationDelay = `${((i * 37) % 640)}ms`;
+      grid.append(cell);
+    }
+    splash.hidden = false;
+    const hideSplash = () => {
+      sessionStorage.setItem("bit.splash.seen", "1");
+      splash.classList.add("is-leaving");
+      setTimeout(() => { splash.hidden = true; splash.classList.remove("is-leaving"); }, 260);
+    };
+    $("splash-continue")?.addEventListener("click", hideSplash, { once: true });
+    $("splash-google")?.addEventListener("click", async () => {
+      hideSplash();
+      if (!state.googleClientId) {
+        openSheet("settings");
+        toast(t("Enter your Google OAuth Web Client ID to sign in", "लॉगिन के लिए Google OAuth Web Client ID डालें"));
+        return;
+      }
+      await signInWithGoogle();
+    }, { once: true });
+    // If already signed in, auto-dismiss after crisp pixel animation finishes
+    if (state.googleAccount?.email) {
+      setTimeout(hideSplash, 1400);
+    }
+  }
+
   function renderHeaderAndHero() {
     const { spent, limit, left, used, fill } = budgetSnapshot();
     $("balance-amount").textContent = money(Math.abs(left));
@@ -514,7 +594,7 @@
     $("budget-ring").style.setProperty("--spent", `${fill}%`);
     $("budget-ring-text").textContent = used > 999 ? "999%+" : `${Math.round(used)}%`;
     document.documentElement.lang = state.lang;
-    $("btn-lang").textContent = t("Language", "भाषा");
+    $("btn-lang").textContent = activeLangBadge();
     $("connect-ai").hidden = Boolean(state.apiKey.trim());
     $("btn-lang").setAttribute("aria-label", t("Assistant language", "सहायक की भाषा"));
     $("api-status-text").textContent = state.apiKey.trim() ? t("AI key saved", "AI कुंजी सहेजी गई") : t("Local mode", "स्थानीय मोड");
@@ -914,6 +994,7 @@
     const choice = el("select", { onchange: () => {
       state.assistantLanguage = choice.value;
       saveState();
+      renderHeaderAndHero();
       describe();
     } }, assistant.languages.map(([value, text]) => el("option", { value, text })));
     choice.value = state.assistantLanguage || "auto";
@@ -1762,13 +1843,90 @@
         el("div", { class: "card" }, [
           el("h3", { text: t("Backup & recovery", "बैकअप और रिकवरी") }),
           el("p", { class: "muted-note", text: t(
-            "Save your budget and expenses to a file you can restore later. Keep the file somewhere private.",
-            "बजट और खर्च की फ़ाइल सहेजें ताकि बाद में वापस ला सकें। फ़ाइल को निजी जगह रखें।") }),
-          el("button", { type: "button", class: "btn-secondary", text: t("Save backup file", "बैकअप फ़ाइल सहेजें"), onclick: exportBackup }),
-          el("label", { class: "field" }, [
-            t("Choose a Bit backup to restore", "वापस लाने के लिए Bit बैकअप चुनें"),
-            el("input", { type: "file", accept: ".json,application/json", onchange: event => previewBackup(event.target.files[0]) }),
-          ]),
+            "Save your budget and expenses or upload a backup file.",
+            "बजट और खर्च सहेजें या बैकअप फ़ाइल अपलोड करें।") }),
+          (() => {
+            const fileInput = el("input", {
+              type: "file",
+              accept: ".json,application/json",
+              hidden: "hidden",
+              onchange: (event) => previewBackup(event.target.files?.[0]),
+            });
+            fileInput.hidden = true;
+            return el("div", { class: "btn-row" }, [
+              el("button", { type: "button", class: "btn-secondary", text: t("Save backup", "बैकअप सहेजें"), onclick: exportBackup }),
+              el("button", {
+                type: "button",
+                class: "btn-primary circle-upload-btn",
+                "aria-label": t("Upload backup", "बैकअप अपलोड करें"),
+                title: t("Upload backup", "बैकअप अपलोड करें"),
+                text: "+",
+                onclick: () => fileInput.click(),
+              }),
+              fileInput,
+            ]);
+          })(),
+        ]),
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Font", "फ़ॉन्ट") }),
+          el("div", { class: "btn-row", role: "group", "aria-label": t("App font", "ऐप फ़ॉन्ट") }, [
+            ["jakarta", "Jakarta"],
+            ["system", "System"],
+            ["mono", "Mono"],
+          ].map(([preset, label]) => el("button", {
+            type: "button",
+            class: "btn-secondary",
+            text: label,
+            onclick: async () => {
+              saveFontPref({ preset, name: "", dataUrl: "" });
+              await applySavedFont();
+              toast(t(`Font set to ${label}`, `फ़ॉन्ट ${label} सेट हुआ`));
+            },
+          }))),
+          (() => {
+            const fontInput = el("input", {
+              type: "file",
+              accept: ".ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2",
+              hidden: "hidden",
+              onchange: (event) => {
+                const file = event.target.files?.[0];
+                if (!file) return;
+                if (file.size > 2 * 1024 * 1024) {
+                  toast(t("Font file too large (max 2 MB)", "फ़ॉन्ट फ़ाइल बड़ी है (अधिकतम 2 MB)"));
+                  return;
+                }
+                const reader = new FileReader();
+                reader.onload = async () => {
+                  const dataUrl = String(reader.result || "");
+                  if (!saveFontPref({ preset: "custom", name: file.name, dataUrl })) return;
+                  await applySavedFont();
+                  toast(t(`Installed ${file.name}`, `${file.name} इंस्टॉल हुआ`));
+                  openSheet("settings");
+                };
+                reader.readAsDataURL(file);
+              },
+            });
+            fontInput.hidden = true;
+            return el("div", { class: "btn-row" }, [
+              el("button", {
+                type: "button",
+                class: "btn-secondary",
+                text: t("+ Install font", "+ फ़ॉन्ट जोड़ें"),
+                onclick: () => fontInput.click(),
+              }),
+              el("button", {
+                type: "button",
+                class: "btn-secondary",
+                text: t("Reset", "रीसेट"),
+                onclick: async () => {
+                  saveFontPref({ preset: "jakarta", name: "", dataUrl: "" });
+                  await applySavedFont();
+                  toast(t("Font reset", "फ़ॉन्ट रीसेट हुआ"));
+                },
+              }),
+              fontInput,
+            ]);
+          })(),
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Sarvam AI Key (stored only on this device)", "Sarvam AI कुंजी (सिर्फ इसी फोन पर सेव)") }),
@@ -1898,7 +2056,7 @@
   $("btn-voice-home").addEventListener("click", () => openSheet("voice"));
   $("connect-ai").addEventListener("click", () => openSheet("settings"));
   $("btn-briefing").addEventListener("click", () => handlePrompt("briefing"));
-  $("btn-speaker").addEventListener("click", () => speakText(lastBotText));
+  $("btn-speaker")?.addEventListener("click", () => speakText(lastBotText));
   $("btn-plus").addEventListener("click", () => {
     const open = $("composer-menu").hidden;
     $("composer-menu").hidden = !open;
@@ -1960,9 +2118,11 @@
     handlePrompt($("composer-input").value);
   });
 
+  applySavedFont();
   renderHeaderAndHero();
   renderMessages();
   syncSendIcon();
+  renderPixelSplash();
 
   function applySharedText(text) {
     if (!text) return;

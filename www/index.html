@@ -27,7 +27,7 @@
       <div class="topbar-actions">
         <button type="button" class="icon-btn text-btn" id="btn-chat" data-en="Chat" data-hi="बातचीत" hidden>Chat</button>
         <button type="button" class="icon-btn text-btn" id="btn-minimise" aria-label="Minimise assistant" data-en="Minimise" data-hi="छोटा करें">Minimise</button>
-        <button type="button" class="icon-btn text-btn" id="btn-lang" aria-label="Assistant language">Language</button>
+        <button type="button" class="icon-btn text-btn" id="btn-lang" aria-label="Assistant language">English</button>
         <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -121,7 +121,7 @@
       <button type="button" class="mini-tool" id="btn-briefing" data-en="Briefing" data-hi="सार">Briefing</button>
     </nav>
 
-    <form class="composer-card" id="composer-form">
+    <form class="composer-dock" id="composer-form">
       <div class="composer-menu" id="composer-menu" hidden>
         <div class="btn-row" role="group" aria-label="Attach invoice or photo">
           <button type="button" class="menu-btn" id="btn-camera">
@@ -150,29 +150,23 @@
         <button type="button" class="attach-remove" id="attach-remove" aria-label="Remove attachment">×</button>
       </div>
 
-      <div class="composer-row">
-        <textarea id="composer-input" rows="1" maxlength="1500" placeholder="Message bit" aria-label="Message bit"></textarea>
-        <div class="composer-left">
-          <button type="button" class="round-btn ghost" id="btn-plus" aria-expanded="false" aria-controls="composer-menu" aria-label="Attach photo or invoice">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M12 5v14M5 12h14" />
-            </svg>
-          </button>
-          <button type="button" class="round-btn subtle" id="btn-speaker" aria-label="Speak latest reply">
-            <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M11 5 6 9H2v6h4l5 4V5Z" />
-              <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-              <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-            </svg>
-          </button>
+      <div class="composer-floating-row">
+        <button type="button" class="fab-btn" id="btn-plus" aria-expanded="false" aria-controls="composer-menu" aria-label="Attach photo or invoice">
+          <svg viewBox="0 0 24 24" width="21" height="21" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+            <path d="M12 5v14M5 12h14" />
+          </svg>
+        </button>
+
+        <div class="composer-pill">
+          <textarea id="composer-input" rows="1" maxlength="1500" placeholder="Message bit" aria-label="Message bit"></textarea>
         </div>
 
-        <button type="button" class="round-btn accent" id="btn-send-mic" aria-label="Speak to bit">
-          <svg id="icon-mic" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <button type="button" class="fab-btn accent" id="btn-send-mic" aria-label="Speak to bit">
+          <svg id="icon-mic" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <rect x="9" y="2" width="6" height="13" rx="3" />
             <path d="M5 11a7 7 0 0 0 14 0M12 18v4m-4 0h8" />
           </svg>
-          <svg id="icon-send" viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" hidden>
+          <svg id="icon-send" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" hidden>
             <path d="M12 19V5" />
             <path d="m5 12 7-7 7 7" />
           </svg>
@@ -196,6 +190,21 @@
   <button type="button" class="bit-orb" id="bit-orb" aria-label="Open bit assistant" hidden>
     <img src="./assets/bit-rupee-8bit.svg" alt="" width="20" height="24" />
   </button>
+
+  <div class="pixel-splash" id="pixel-splash" hidden aria-label="Welcome to bit">
+    <div class="pixel-grid" id="pixel-grid" aria-hidden="true"></div>
+    <div class="pixel-splash-inner">
+      <div class="pixel-logo-mark">
+        <img src="./assets/bit-rupee-8bit.svg" alt="bit" width="38" height="48" />
+      </div>
+      <strong class="pixel-wordmark">bit</strong>
+      <p class="pixel-tagline" data-en="Your private money assistant" data-hi="आपका निजी पैसा सहायक">Your private money assistant</p>
+      <div class="pixel-actions">
+        <button type="button" class="btn-primary" id="splash-google" data-en="Sign in with Google" data-hi="Google से लॉगिन">Sign in with Google</button>
+        <button type="button" class="btn-secondary" id="splash-continue" data-en="Continue" data-hi="आगे बढ़ें">Continue</button>
+      </div>
+    </div>
+  </div>
 
   <div class="toast" id="toast" role="status" hidden></div>
   <script src="./wallet.js"></script>
