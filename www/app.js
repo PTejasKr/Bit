@@ -1150,29 +1150,16 @@
           ]),
         ]),
         el("div", { class: "card" }, [
-          el("h3", { text: t("Digital Assistant & Sharing", "डिजिटल असिस्टेंट और शेयर") }),
+          el("h3", { text: t("Assistant & Sharing", "असिस्टेंट और शेयर") }),
           el("p", {
             class: "muted-note",
             text: t(
-              "Switch your Android default digital assistant to bit, route shared bills/UPI SMS here, and share splits straight to WhatsApp groups.",
-              "Android में डिफ़ॉल्ट डिजिटल असिस्टेंट bit चुनें, शेयर किए गए बिल यहाँ खोलें और बँटवारे WhatsApp पर भेजें।"
+              "Use bit as your default Android assistant, receive shared bills/SMS, and share splits to WhatsApp. Home widgets are available directly from your Android home screen.",
+              "Android में bit को डिफ़ॉल्ट असिस्टेंट बनाएँ, शेयर बिल यहाँ खोलें और WhatsApp पर भेजें। होम विजेट सीधे Android होम स्क्रीन से जोड़ें।"
             ),
           }),
-          el("button", {
-            type: "button",
-            class: "btn-secondary",
-            text: t("Set bit as default assistant", "bit को डिफ़ॉल्ट असिस्टेंट बनाएँ"),
-            onclick: async () => {
-              const chrome = window.Capacitor?.Plugins?.BitChrome;
-              if (chrome?.openAssistantSettings) {
-                await chrome.openAssistantSettings().catch(() => {});
-              } else {
-                toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
-              }
-            },
-          }),
           el("label", { class: "field" }, [
-            t("Default WhatsApp group label", "डिफ़ॉल्ट WhatsApp समूह नाम"),
+            t("WhatsApp group label", "WhatsApp समूह नाम"),
             el("input", {
               id: "inp-wa-group",
               value: state.whatsappGroup || "",
@@ -1180,45 +1167,34 @@
               oninput: (e) => { state.whatsappGroup = e.target.value; saveState(); },
             }),
           ]),
-          el("div", { class: "pair" }, [
+          el("div", { class: "btn-row" }, [
             el("button", {
               type: "button",
               class: "btn-secondary",
-              text: t("Share summary to WhatsApp", "सारांश WhatsApp पर भेजें"),
+              text: t("Set default", "डिफ़ॉल्ट"),
+              onclick: async () => {
+                const chrome = window.Capacitor?.Plugins?.BitChrome;
+                if (chrome?.openAssistantSettings) {
+                  await chrome.openAssistantSettings().catch(() => {});
+                } else {
+                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
+                }
+              },
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: "WhatsApp",
               onclick: () => shareTextToWhatsApp(formatSummaryNote()),
             }),
             el("button", {
               type: "button",
               class: "btn-secondary",
-              text: t("Sync to Keep Notes", "Keep Notes में सिंक"),
+              text: "Keep",
               onclick: () => syncToKeepNotes(),
             }),
           ]),
           state.keepLastSynced ? el("small", { class: "muted-note", text: `${t("Last Keep sync", "आख़िरी सिंक")}: ${new Date(state.keepLastSynced).toLocaleString("en-IN")}` }) : null,
-        ]),
-        el("div", { class: "card" }, [
-          el("h3", { text: t("Home Screen Widgets", "होम स्क्रीन विजेट्स") }),
-          el("p", { class: "muted-note", text: t("Pin live Sotto-style widgets for Budget Left, Splits, and Quote comparisons.", "होम स्क्रीन पर Budget Left, Splits और Alternatives विजेट जोड़ें।") }),
-          ...[
-            ["budget", t("Pin Budget Left widget", "Budget Left विजेट जोड़ें")],
-            ["splits", t("Pin Splits widget", "Splits विजेट जोड़ें")],
-            ["alternatives", t("Pin Alternatives widget", "Alternatives विजेट जोड़ें")],
-          ].map(([widget, label]) =>
-            el("button", {
-              type: "button",
-              class: "btn-secondary",
-              text: label,
-              onclick: async () => {
-                const chrome = window.Capacitor?.Plugins?.BitChrome;
-                if (chrome?.pinWidget) {
-                  const res = await chrome.pinWidget({ widget }).catch(() => ({ requested: false }));
-                  toast(res?.requested ? t("Pin prompt sent", "विजेट जोड़ने का अनुरोध भेजा गया") : t("Long-press home screen → Widgets → bit", "होम स्क्रीन दबाकर रखें → Widgets → bit"));
-                } else {
-                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
-                }
-              },
-            })
-          ),
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Backup & recovery", "बैकअप और रिकवरी") }),
@@ -1244,11 +1220,11 @@
             "SARVAM_API_KEY",
             el("input", { id: "inp-api-key", type: "password", autocomplete: "off", value: state.apiKey, placeholder: "sk_..." }),
           ]),
-          el("div", { class: "pair" }, [
+          el("div", { class: "btn-row" }, [
             el("button", {
               type: "button",
               class: "btn-primary",
-              text: t("Save key", "कुंजी सहेजें"),
+              text: t("Save", "सहेजें"),
               onclick: async event => {
                 const button = event.currentTarget;
                 button.disabled = true;
@@ -1265,7 +1241,7 @@
             el("button", {
               type: "button",
               class: "btn-danger",
-              text: t("Clear key", "कुंजी हटाएँ"),
+              text: t("Clear", "हटाएँ"),
               onclick: async event => {
                 const button = event.currentTarget;
                 button.disabled = true;
@@ -1284,44 +1260,46 @@
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Conversation", "बातचीत") }),
-          el("button", {
-            type: "button",
-            class: "btn-secondary",
-            text: t("Clear chat history", "चैट साफ़ करें"),
-            onclick: () => confirmAction(t("Clear chat history?", "चैट इतिहास साफ़ करें?"),
-              t("Your expense records are kept.", "आपके खर्च रिकॉर्ड रहेंगे।"),
-              t("Clear chat history", "चैट इतिहास साफ़ करें"), () => {
-                if (!updateState({ ...state, messages: [] })) return;
-                viewingChat = false;
-                lastBotText = "";
-                renderHeaderAndHero(); renderMessages(); closeSheet();
-              }, () => openSheet("settings")),
-          }),
-          el("button", {
-            type: "button",
-            class: "btn-danger",
-            text: t("Reset all app data", "सारा डेटा रीसेट करें"),
-            onclick: () => confirmAction(t("Reset all Bit data?", "Bit का सारा डेटा रीसेट करें?"),
-              t("This removes your budget, expenses, chat and Sarvam key. Save a backup first if you need your records later.",
-                "बजट, खर्च, चैट और Sarvam कुंजी हटेंगी। रिकॉर्ड रखने के लिए पहले बैकअप सहेजें।"),
-              t("Reset all app data", "सारा डेटा रीसेट करें"), async event => {
-                const button = event.currentTarget;
-                button.disabled = true;
-                try {
-                  if (!await changeKey("") || !updateState(defaultState())) return;
-                  historyOffset = 0;
-                  lastRemovedExpense = null;
+          el("div", { class: "btn-row" }, [
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Clear history", "इतिहास साफ़"),
+              onclick: () => confirmAction(t("Clear chat history?", "चैट इतिहास साफ़ करें?"),
+                t("Your expense records are kept.", "आपके खर्च रिकॉर्ड रहेंगे।"),
+                t("Clear history", "इतिहास साफ़"), () => {
+                  if (!updateState({ ...state, messages: [] })) return;
                   viewingChat = false;
                   lastBotText = "";
-                  lastReplyLanguage = state.lang;
-                  window.bitAppearance.setPreference("system");
                   renderHeaderAndHero(); renderMessages(); closeSheet();
-                  toast(t("App data reset", "ऐप डेटा रीसेट हुआ"));
-                } finally {
-                  button.disabled = false;
-                }
-              }, () => openSheet("settings")),
-          }),
+                }, () => openSheet("settings")),
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-danger",
+              text: t("Reset", "रीसेट"),
+              onclick: () => confirmAction(t("Reset all Bit data?", "Bit का सारा डेटा रीसेट करें?"),
+                t("This removes your budget, expenses, chat and Sarvam key. Save a backup first if you need your records later.",
+                  "बजट, खर्च, चैट और Sarvam कुंजी हटेंगी। रिकॉर्ड रखने के लिए पहले बैकअप सहेजें।"),
+                t("Reset", "रीसेट"), async event => {
+                  const button = event.currentTarget;
+                  button.disabled = true;
+                  try {
+                    if (!await changeKey("") || !updateState(defaultState())) return;
+                    historyOffset = 0;
+                    lastRemovedExpense = null;
+                    viewingChat = false;
+                    lastBotText = "";
+                    lastReplyLanguage = state.lang;
+                    window.bitAppearance.setPreference("system");
+                    renderHeaderAndHero(); renderMessages(); closeSheet();
+                    toast(t("App data reset", "ऐप डेटा रीसेट हुआ"));
+                  } finally {
+                    button.disabled = false;
+                  }
+                }, () => openSheet("settings")),
+            }),
+          ]),
         ])
       );
     }
@@ -1342,6 +1320,16 @@
     $("composer-input").focus();
   });
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
+  $("btn-minimise")?.addEventListener("click", () => {
+    document.querySelector(".app-shell")?.setAttribute("hidden", "");
+    const orb = $("bit-orb");
+    if (orb) orb.hidden = false;
+  });
+  $("bit-orb")?.addEventListener("click", () => {
+    document.querySelector(".app-shell")?.removeAttribute("hidden");
+    const orb = $("bit-orb");
+    if (orb) orb.hidden = true;
+  });
   $("btn-lang").addEventListener("click", () => openSheet("language"));
   $("btn-voice-home").addEventListener("click", () => openSheet("voice"));
   $("connect-ai").addEventListener("click", () => openSheet("settings"));

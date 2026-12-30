@@ -26,6 +26,7 @@
 
       <div class="topbar-actions">
         <button type="button" class="icon-btn text-btn" id="btn-chat" data-en="Chat" data-hi="बातचीत" hidden>Chat</button>
+        <button type="button" class="icon-btn text-btn" id="btn-minimise" aria-label="Minimise assistant" data-en="Minimise" data-hi="छोटा करें">Minimise</button>
         <button type="button" class="icon-btn text-btn" id="btn-lang" aria-label="Assistant language">Language</button>
         <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
@@ -172,6 +173,10 @@
       </div>
       <div class="sheet-body" id="sheet-body"></div>
   </dialog>
+
+  <button type="button" class="bit-orb" id="bit-orb" aria-label="Open bit assistant" hidden>
+    <img src="./assets/bit-rupee-8bit.svg" alt="" width="20" height="24" />
+  </button>
 
   <div class="toast" id="toast" role="status" hidden></div>
   <script src="./wallet.js"></script>
