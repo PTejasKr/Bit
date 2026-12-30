@@ -22,7 +22,7 @@
 
       <div class="topbar-actions">
         <button type="button" class="icon-btn text-btn" id="btn-chat" data-en="Chat" data-hi="बातचीत" hidden>Chat</button>
-        <button type="button" class="icon-btn" id="btn-lang" aria-label="Toggle language">HI</button>
+        <button type="button" class="icon-btn text-btn" id="btn-lang" aria-label="Assistant language">Language</button>
         <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings">
           <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
@@ -34,16 +34,29 @@
 
     <main class="chat-feed" id="chat-feed">
       <div class="home-stack" id="home">
-        <section class="budget-card" id="budget-card" aria-labelledby="home-title">
+        <section class="ask-card" aria-labelledby="home-title">
+          <div>
+            <h1 id="home-title" data-en="How can bit help?" data-hi="bit कैसे मदद करे?">How can bit help?</h1>
+            <p data-en="Ask about your money, or tell bit what you spent." data-hi="अपने पैसों के बारे में पूछें या अपना खर्च बताएँ।">Ask about your money, or tell bit what you spent.</p>
+          </div>
+          <div class="ask-actions">
+            <button type="button" class="btn-primary" id="btn-voice-home" data-en="Talk to bit" data-hi="bit से बोलें">Talk to bit</button>
+            <button type="button" class="btn-secondary" id="connect-ai" data-en="Set up AI" data-hi="AI सेट करें">Set up AI</button>
+          </div>
+        </section>
+        <section class="budget-card" id="budget-card" aria-labelledby="budget-title">
           <header class="budget-card-head">
-            <h1 id="home-title" data-en="Monthly budget" data-hi="मासिक बजट">Monthly budget</h1>
+            <h2 id="budget-title" data-en="Monthly budget" data-hi="मासिक बजट">Monthly budget</h2>
             <span class="mode-label" id="api-status-text">Local mode</span>
           </header>
-          <div class="balance">
-            <strong id="balance-amount">₹0</strong>
-            <span id="balance-label">left to spend</span>
+          <div class="budget-balance-row">
+            <div class="balance">
+              <strong id="balance-amount">₹0</strong>
+              <span id="balance-label">left to spend</span>
+            </div>
+            <div id="budget-ring" class="budget-ring" aria-hidden="true"><strong id="budget-ring-text">0%</strong></div>
           </div>
-          <div class="meter" id="budget-meter" role="meter" aria-label="Budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
+          <div class="meter visually-hidden" id="budget-meter" role="meter" aria-label="Budget used" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0">
             <span id="budget-fill"></span>
           </div>
           <p class="budget-detail" id="budget-detail"></p>
@@ -69,7 +82,7 @@
         </nav>
       </div>
 
-      <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
+    <div id="messages" class="messages" role="log" aria-label="Conversation"></div>
     </main>
 
     <nav class="quick-bar" id="chat-tools" aria-label="Quick tools" hidden>
@@ -115,9 +128,6 @@
             <path d="M12 19V5" />
             <path d="m5 12 7-7 7 7" />
           </svg>
-          <svg id="icon-stop" viewBox="0 0 24 24" width="19" height="19" fill="currentColor" aria-hidden="true" hidden>
-            <rect x="6" y="6" width="12" height="12" rx="2" />
-          </svg>
         </button>
       </div>
     </form>
@@ -136,6 +146,8 @@
   </dialog>
 
   <div class="toast" id="toast" role="status" hidden></div>
+  <script src="./assistant-core.js"></script>
+  <script src="./voice-capture.js"></script>
   <script src="./app.js"></script>
 </body>
 </html>

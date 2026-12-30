@@ -12,10 +12,11 @@ The published APK is a debug preview. Android treats the current `com.bit.app` b
 
 ## Use bit
 
-- Set a monthly budget, record expenses, or paste a bank SMS. The budget screen shows actual spending against the monthly limit.
+- Ask about your budget, open a tool by command, or describe an expense. Bit asks you to review the merchant and amount before saving.
 - Compare a bill against a reference price, check an autopay limit, or split a bill exactly to the paise.
 - Open **Settings → Appearance** to choose **System**, **Light**, or **Dark**.
-- Add your own Sarvam key in Settings for live chat, transcription, and speech. Basic budgeting and splits work offline. The key is stored on the device.
+- Add your own Sarvam key in Settings for live chat and voice. Voice sends 100 ms audio frames while you speak and shows a transcript you can correct before sending. Without a key, budgeting, expense entry, splits, and supported navigation commands work on-device.
+- Choose **Language** to set voice and reply language separately from the app menus. Saaras supports 23 speech languages, including Marathi, Bengali, Gujarati, and Telugu. Marwari is an option for typed chat. For Marwari speech, Bit uses automatic detection and lets you correct what it heard. See [Sarvam’s supported languages](https://docs.sarvam.ai/api/getting-started/supported-languages).
 
 ## Build and verify
 

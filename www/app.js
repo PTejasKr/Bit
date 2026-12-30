@@ -3,11 +3,13 @@
   "use strict";
 
   const STORE_KEY = "bit.wallet.v1";
+  const assistant = window.bitAssistant;
   const SARVAM_BASE = "https://api.sarvam.ai";
   const CATEGORIES = ["Food", "Travel", "Bills", "Auto & Home", "Rent", "Shopping", "Transfers"];
 
   const defaultState = () => ({
     lang: "en-IN",
+    assistantLanguage: "auto",
     persona: "calm",
     monthlyBudgetPaise: 3000000,
     apiKey: "",
@@ -40,15 +42,15 @@
 
   let state = loadState();
   let viewingChat = state.messages.length > 0;
-  let mediaRecorder = null;
-  let openingMic = false;
+  let activeVoice = null;
+  let lastReplyLanguage = state.messages.slice().reverse().find(message => message.replyLanguage)?.replyLanguage || state.lang;
   let lastBotText = state.messages.slice().reverse().find(message => message.role === "bot" && !message.error)?.text || "";
 
   const $ = (id) => document.getElementById(id);
   const t = (en, hi) => (state.lang === "hi-IN" ? hi : en);
 
   function toPaise(raw) {
-    const clean = String(raw ?? "").trim().replace(/,/g, "");
+    const clean = assistant.digits(raw ?? "").trim().replace(/,/g, "");
     if (!/^\d+(?:\.\d{1,2})?$/.test(clean)) return null;
     const [whole, frac = ""] = clean.split(".");
     const val = Number(whole) * 100 + Number(frac.padEnd(2, "0"));
@@ -152,6 +154,8 @@
   }
 
   function parseNaturalExpense(text) {
+    text = assistant.normalize(text);
+    if (/[?？]|\b(?:not|never|did i|could i|how much)\b/i.test(text)) return null;
     const sms = parseSmsText(text);
     if (sms) return sms;
     const match = text.match(/\b(?:spent|paid|bought|added)\b[^₹\d]{0,16}(?:₹|rs\.?|inr)?\s*([\d,]+(?:\.\d{1,2})?)(?:\s*(?:on|for|at|to)\s+([a-zA-Z0-9 &_-]{2,40}))?/i);
@@ -169,9 +173,12 @@
     $("budget-card").classList.toggle("is-over", left < 0);
     $("budget-detail").textContent = money(spent) + t(" spent of ", " खर्च, कुल ") + money(limit);
     setMeter($("budget-meter"), fill, used);
+    $("budget-ring").style.setProperty("--spent", `${fill}%`);
+    $("budget-ring-text").textContent = used > 999 ? "999%+" : `${Math.round(used)}%`;
     document.documentElement.lang = state.lang;
-    $("btn-lang").textContent = state.lang === "hi-IN" ? "EN" : "HI";
-    $("btn-lang").setAttribute("aria-label", t("Switch to Hindi", "अंग्रेज़ी चुनें"));
+    $("btn-lang").textContent = t("Language", "भाषा");
+    $("connect-ai").hidden = Boolean(state.apiKey.trim());
+    $("btn-lang").setAttribute("aria-label", t("Assistant language", "सहायक की भाषा"));
     $("api-status-text").textContent = state.apiKey.trim() ? t("AI key saved", "AI कुंजी सहेजी गई") : t("Local mode", "स्थानीय मोड");
     document.querySelectorAll("[data-en]").forEach((node) => {
       node.textContent = state.lang === "hi-IN" ? node.dataset.hi : node.dataset.en;
@@ -201,8 +208,8 @@
     if (viewingChat) feed.scrollTop = feed.scrollHeight;
   }
 
-  function pushMessage(role, text, meta = "", pending = false) {
-    const message = { role, text, meta, pending };
+  function pushMessage(role, text, meta = "", pending = false, replyLanguage) {
+    const message = { role, text, meta, pending, replyLanguage };
     state.messages.push(message);
     if (state.messages.length > 60) state.messages = state.messages.slice(-60);
     if (role === "bot" && !pending) lastBotText = text;
@@ -215,7 +222,7 @@
   function localReply(prompt) {
     const spent = spentThisMonth();
     const left = state.monthlyBudgetPaise - spent;
-    const p = prompt.toLowerCase();
+    const p = assistant.normalize(prompt).toLowerCase();
 
     const expense = parseNaturalExpense(prompt);
     if (expense) {
@@ -275,97 +282,103 @@
     };
   }
 
-  async function callSarvamChat(userText) {
-    const spent = spentThisMonth();
-    const left = state.monthlyBudgetPaise - spent;
-    const tone = state.persona === "funny"
-      ? "witty and playful about spending without insulting"
-      : state.persona === "friendly"
-        ? "warm, encouraging, and concise"
-        : "crisp, analytical, banking-app clear";
-    const langRule = state.lang === "hi-IN"
-      ? "Reply in simple Hindi (Devanagari) with English brand words."
-      : "Reply concisely in clear Indian English.";
-    const systemPrompt =
-      `You are bit, a concise personal money AI assistant for India. Tone: ${tone}. ${langRule} ` +
-      `Current wallet (integer paise source of truth): budget=${money(state.monthlyBudgetPaise)}, ` +
-      `spent=${money(spent)}, remaining=${money(left)}. Recent entries: ` +
-      state.entries.slice(0, 6).map((e) => `${e.merchant} ${money(e.amountPaise)} (${e.category})`).join("; ") +
-      ". Keep answers short (2–5 sentences). Never invent bank balances.";
-
-    const res = await fetch(`${SARVAM_BASE}/v1/chat/completions`, {
+  async function callSarvamChat(text, previous, language, onText) {
+    const { spent, limit, left } = budgetSnapshot();
+    const languageRule = language === "auto"
+      ? "Reply in the language and script of the latest message, including Indian dialects and code-switching."
+      : "Reply in " + assistant.languageName(language) + ".";
+    const prompt = "You are Bit, a money assistant for older adults in India. " + languageRule +
+      " Be clear and concise. Answer the question directly. Preserve amounts and names. Ask when unsure." +
+      " Never invent a balance, due date, payment, or saved entry. Amounts are in INR. Monthly budget " +
+      money(limit) + ", spent " + money(spent) + ", remaining " + money(left) + ".";
+    const res = await fetch(SARVAM_BASE + "/v1/chat/completions", {
       method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        "api-subscription-key": state.apiKey.trim(),
-      },
+      headers: { "Content-Type": "application/json", "api-subscription-key": state.apiKey.trim() },
       body: JSON.stringify({
-        model: "sarvam-105b",
-        reasoning_effort: null,
+        model: "sarvam-105b", stream: true, max_tokens: 360,
         messages: [
-          { role: "system", content: systemPrompt },
-          ...state.messages.filter(message => !message.pending).slice(-6).map((m) => ({
-            role: m.role === "bot" ? "assistant" : "user",
-            content: m.text,
-          })),
-          { role: "user", content: userText },
+          { role: "system", content: prompt },
+          ...previous.map(message => ({ role: message.role === "bot" ? "assistant" : "user", content: message.text })),
+          { role: "user", content: text },
         ],
-        max_tokens: 600,
       }),
+      signal: AbortSignal.timeout?.(18000),
     });
-    if (!res.ok) {
-      throw new Error(`Sarvam HTTP ${res.status}`);
-    }
-    const data = await res.json();
-    const content = data?.choices?.[0]?.message?.content?.trim();
-    if (!content) throw new Error("Empty reply");
-    return content;
+    if (!res.ok) throw new Error(res.status === 401 || res.status === 403
+      ? t("Check your Sarvam key in Settings.", "सेटिंग्स में Sarvam कुंजी जाँचें।")
+      : t("The assistant could not connect. Try again.", "सहायक जुड़ नहीं पाया। फिर कोशिश करें।"));
+    const reply = await assistant.readChatStream(res, onText);
+    if (!reply) throw new Error(t("No reply arrived. Try again.", "जवाब नहीं मिला। फिर कोशिश करें।"));
+    return reply;
   }
 
-  async function handlePrompt(raw) {
-    const text = String(raw || "").trim();
-    if (!text || mediaRecorder || openingMic) return;
+  async function handlePrompt(raw, detectedLanguage) {
+    const text = assistant.normalize(raw || "");
+    if (!text) return;
+    const route = assistant.routeFor(text);
+    if (route) {
+      $("composer-input").value = "";
+      syncSendIcon();
+      openSheet(route);
+      return;
+    }
+    const previous = state.messages.filter(message => !message.pending).slice(-6);
+    const choice = state.assistantLanguage || "auto";
+    const replyLanguage = choice === "auto" && detectedLanguage && detectedLanguage !== "auto"
+      ? detectedLanguage : assistant.languageOf(text, choice, state.lang);
     viewingChat = true;
     $("composer-input").value = "";
     $("composer-input").style.height = "";
     syncSendIcon();
     $("composer-menu").hidden = true;
     $("btn-plus").setAttribute("aria-expanded", "false");
-
     pushMessage("user", text === "briefing" ? t("Daily briefing", "दैनिक सार") : text);
 
-    // Handle deterministic expense logging locally right away even with API key set.
-    if (text !== "briefing" && parseNaturalExpense(text)) {
-      const reply = localReply(text);
-      pushMessage("bot", reply.text, reply.meta);
+    if (assistant.isBudgetQuestion(text)) {
+      lastReplyLanguage = replyLanguage;
+      pushMessage("bot", assistant.ledgerReply(budgetSnapshot(), replyLanguage, money), t("From your records", "आपके रिकॉर्ड से"), false, replyLanguage);
       return;
     }
-
+    const expense = assistant.expenseFields(text);
+    const englishExpense = /^(?:i\s+)?(?:log|record|add|spent|paid)\b|\bdebited\b/i.test(text) && parseNaturalExpense(text);
+    if (expense || englishExpense) {
+      confirmExpense({ ... (expense || englishExpense), amountPaise: expense ? toPaise(expense.amount) : englishExpense.amountPaise });
+      return;
+    }
+    if (/^split\s+\S.*\s(?:between|among|in|by)\s+\d/i.test(text)) {
+      const reply = localReply(text);
+      lastReplyLanguage = state.lang;
+      pushMessage("bot", reply.text, reply.meta, false, state.lang);
+      return;
+    }
     if (!state.apiKey.trim()) {
-      const reply = localReply(text);
-      pushMessage("bot", reply.text, reply.meta);
+      pushMessage("bot", t("Add your Sarvam key in Settings for general questions. I can still show your budget, log an expense, split a bill, or open a tool.",
+        "सामान्य प्रश्नों के लिए सेटिंग्स में अपनी Sarvam कुंजी जोड़ें। मैं अभी भी बजट दिखा सकता हूँ, खर्च जोड़ सकता हूँ या बिल बाँट सकता हूँ।"),
+        t("On-device tools", "फ़ोन पर उपलब्ध"), false, state.lang);
       return;
     }
 
-    const pending = pushMessage("bot", t("Thinking…", "सोच रहा हूँ…"), "", true);
+    const thinking = t("Thinking…", "सोच रहा हूँ…");
+    const pending = pushMessage("bot", thinking, "", true);
+    let paint = 0;
     try {
-      const reply = await callSarvamChat(
-        text === "briefing" ? "Give me a crisp daily budget briefing." : text
-      );
-      if (!state.messages.includes(pending)) return;
-      Object.assign(pending, { text: reply, meta: "Sarvam AI", pending: false });
-      lastBotText = reply;
-      saveState();
-      renderMessages();
-    } catch (err) {
-      if (!state.messages.includes(pending)) return;
-      const fallback = localReply(text);
-      Object.assign(pending, {
-        text: `${fallback.text}\n(${err.message})`,
-        meta: t("Fallback to local mode", "लोकल फ़ॉलबैक"),
-        pending: false,
+      const selected = choice === "auto" && (!detectedLanguage || detectedLanguage === "auto") ? "auto" : replyLanguage;
+      const reply = await callSarvamChat(text, previous, selected, partial => {
+        if (!state.messages.includes(pending)) return;
+        pending.text = partial;
+        if (!paint) paint = requestAnimationFrame(() => { paint = 0; renderMessages(); });
       });
-      lastBotText = fallback.text;
+      if (!state.messages.includes(pending)) return;
+      lastReplyLanguage = selected === "auto" ? assistant.languageOf(reply, "auto", state.lang) : replyLanguage;
+      Object.assign(pending, { text: reply, meta: "Sarvam AI", pending: false, replyLanguage: lastReplyLanguage });
+      lastBotText = reply;
+    } catch (error) {
+      if (!state.messages.includes(pending)) return;
+      const message = error instanceof TypeError ? t("Connection interrupted. Try again.", "कनेक्शन टूट गया। फिर कोशिश करें।") : error.message;
+      Object.assign(pending, { text: pending.text === thinking ? message : pending.text + "\n\n" + message,
+        pending: false, error: true });
+    } finally {
+      if (paint) cancelAnimationFrame(paint);
       saveState();
       renderMessages();
     }
@@ -374,7 +387,8 @@
   async function speakText(text) {
     const content = (text || lastBotText || localReply("briefing").text).trim();
     if (!content) return;
-    if (state.apiKey.trim()) {
+    const speechCodes = ["hi-IN", "en-IN", "mr-IN", "bn-IN", "gu-IN", "te-IN", "ta-IN", "kn-IN", "ml-IN", "pa-IN", "or-IN"];
+    if (state.apiKey.trim() && speechCodes.includes(lastReplyLanguage)) {
       const speaker = state.persona === "funny"
         ? "shubh_enhi_ads"
         : state.persona === "friendly"
@@ -389,7 +403,7 @@
           },
           body: JSON.stringify({
             text: content.slice(0, 500),
-            target_language_code: state.lang,
+            target_language_code: lastReplyLanguage,
             model: "bulbul:v4-flash",
             speaker,
           }),
@@ -410,7 +424,8 @@
     if ("speechSynthesis" in window) {
       window.speechSynthesis.cancel();
       const u = new SpeechSynthesisUtterance(content);
-      u.lang = state.lang;
+      u.lang = lastReplyLanguage;
+      u.rate = 0.92;
       window.speechSynthesis.speak(u);
       toast(t("Reading aloud", "बोलकर सुना रहे हैं"));
     } else {
@@ -418,86 +433,136 @@
     }
   }
 
-  async function toggleRecording() {
-    if (mediaRecorder) {
-      if (mediaRecorder.state === "recording") mediaRecorder.stop();
+  function closeVoice() {
+    activeVoice?.cancel();
+    activeVoice = null;
+  }
+
+  function showVoice(body) {
+    const notice = el("p", { class: "voice-notice", role: "status", text: t("Opening microphone…", "माइक खोल रहे हैं…") });
+    const draft = el("textarea", { rows: 3, maxlength: 1500, "aria-label": t("What bit heard", "bit ने क्या सुना") });
+    const field = el("label", { class: "field" }, [t("What bit heard", "bit ने क्या सुना"), draft]);
+    field.hidden = true;
+    let language;
+    const send = el("button", { type: "button", class: "btn-primary", text: t("Send to bit", "bit को भेजें"), onclick: () => {
+      if (!draft.value.trim()) return;
+      const text = draft.value;
+      closeSheet();
+      handlePrompt(text, language);
+    } });
+    send.hidden = true;
+    const stop = el("button", { type: "button", class: "btn-primary", text: t("Finish speaking", "बोलना पूरा हुआ"), onclick: finish });
+    stop.disabled = true;
+    body.append(notice, field, stop, send);
+
+    if (!state.apiKey.trim() || !navigator.mediaDevices?.getUserMedia) {
+      notice.textContent = state.apiKey.trim() ? t("The microphone is unavailable. You can type instead.", "माइक उपलब्ध नहीं है। आप लिख सकते हैं।") :
+        t("Add your Sarvam key in Settings to use voice input.", "आवाज़ इस्तेमाल करने के लिए सेटिंग्स में Sarvam कुंजी जोड़ें।");
+      stop.hidden = true;
+      if (!state.apiKey.trim()) body.append(el("button", { type: "button", class: "btn-secondary", text: t("Open settings", "सेटिंग्स खोलें"), onclick: () => openSheet("settings") }));
       return;
     }
-    if (openingMic) return;
-    if (!state.apiKey.trim()) {
-      openSheet("settings");
-      toast(t("Add Sarvam API key in Settings for voice", "आवाज़ के लिए सेटिंग्स में Sarvam कुंजी जोड़ें"));
-      return;
+
+    const capture = new window.BitVoiceCapture({
+      key: state.apiKey.trim(), language: assistant.speechLanguage(state.assistantLanguage),
+      onPartial: text => {
+        if (activeVoice !== capture) return;
+        field.hidden = false;
+        draft.readOnly = true;
+        draft.value = text;
+      },
+      onLimit: finish,
+    });
+    activeVoice = capture;
+    capture.start().then(() => {
+      if (activeVoice !== capture) return;
+      stop.disabled = false;
+      notice.textContent = t("Listening. Tap Finish speaking when you’re ready.", "सुन रहे हैं। बोलना पूरा हो जाए तो बटन दबाएँ।");
+    }).catch(() => {
+      if (activeVoice !== capture) return;
+      notice.textContent = t("Could not start recording. Check microphone permission and try again.", "रिकॉर्डिंग शुरू नहीं हुई। माइक की अनुमति जाँचें और फिर कोशिश करें।");
+      stop.hidden = true;
+    });
+
+    async function finish() {
+      if (activeVoice !== capture || stop.disabled) return;
+      stop.disabled = true;
+      notice.textContent = t("Finishing the transcript…", "आपकी बात लिख रहे हैं…");
+      try {
+        const result = await capture.stop();
+        if (activeVoice !== capture) return;
+        language = result.language;
+        draft.value = assistant.cleanTranscript(result.text).slice(0, 1500);
+        notice.textContent = draft.value ? t("Check names and amounts, then send.", "नाम और रकम जाँचें, फिर भेजें।") :
+          t("No speech was captured. Close this and try again.", "आवाज़ नहीं मिली। इसे बंद करके फिर कोशिश करें।");
+      } catch {
+        if (activeVoice !== capture) return;
+        notice.textContent = t("The transcript was interrupted. Review any captured text or try again.", "लिखना रुक गया। दिखाई दे रहा टेक्स्ट जाँचें या फिर कोशिश करें।");
+      }
+      draft.readOnly = false;
+      field.hidden = !draft.value;
+      stop.hidden = true;
+      send.hidden = !draft.value;
     }
-    if (!navigator.mediaDevices?.getUserMedia || !window.MediaRecorder) {
-      toast(t("Microphone unavailable on this device", "माइक उपलब्ध नहीं है"));
-      return;
-    }
-    let stream;
-    openingMic = true;
-    syncSendIcon();
-    try {
-      stream = await navigator.mediaDevices.getUserMedia({ audio: true });
-      const mime = ["audio/webm", "audio/mp4"].find((m) => MediaRecorder.isTypeSupported(m)) || "";
-      mediaRecorder = mime ? new MediaRecorder(stream, { mimeType: mime }) : new MediaRecorder(stream);
-      const audioChunks = [];
-      mediaRecorder.ondataavailable = (e) => { if (e.data.size) audioChunks.push(e.data); };
-      mediaRecorder.onstop = async () => {
-        stream.getTracks().forEach((tr) => tr.stop());
-        const type = mediaRecorder?.mimeType || "audio/webm";
-        mediaRecorder = null;
-        syncSendIcon();
-        const blob = new Blob(audioChunks, { type });
-        if (!blob.size) return;
-        toast(t("Transcribing…", "लिख रहे हैं…"));
-        try {
-          const fd = new FormData();
-          fd.append("file", blob, type.includes("mp4") ? "voice.mp4" : "voice.webm");
-          fd.append("model", "saaras:v4");
-          fd.append("mode", "codemix");
-          const res = await fetch(`${SARVAM_BASE}/speech-to-text`, {
-            method: "POST",
-            headers: { "api-subscription-key": state.apiKey.trim() },
-            body: fd,
-          });
-          if (!res.ok) throw new Error(`STT HTTP ${res.status}`);
-          const data = await res.json();
-          if (data?.transcript) {
-            const input = $("composer-input");
-            if (input.value.trim()) {
-              input.value += `\n${data.transcript}`;
-              input.dispatchEvent(new Event("input"));
-            } else {
-              handlePrompt(data.transcript);
-            }
-          }
-        } catch (err) {
-          toast(err.message);
-        }
-      };
-      mediaRecorder.start();
-      toast(t("Listening… tap again to stop", "सुन रहे हैं… रोकने के लिए फिर दबाएँ"));
-    } catch {
-      stream?.getTracks().forEach(track => track.stop());
-      mediaRecorder = null;
-      toast(t("Microphone permission denied", "माइक की अनुमति नहीं मिली"));
-    } finally {
-      openingMic = false;
+  }
+
+  function languageSettings() {
+    const note = el("p", { class: "muted-note" });
+    const choice = el("select", { onchange: () => {
+      state.assistantLanguage = choice.value;
+      saveState();
+      describe();
+    } }, assistant.languages.map(([value, text]) => el("option", { value, text })));
+    choice.value = state.assistantLanguage || "auto";
+    const ui = el("select", { onchange: () => {
+      state.lang = ui.value;
+      saveState();
+      renderHeaderAndHero();
       syncSendIcon();
+      openSheet($("sheet").dataset.view);
+    } }, [el("option", { value: "en-IN", text: "English" }), el("option", { value: "hi-IN", text: "हिन्दी" })]);
+    ui.value = state.lang;
+    function describe() {
+      note.textContent = choice.value === "mwr-IN"
+        ? t("Marwari is available for typed chat. Speech uses automatic detection and may need corrections.", "मारवाड़ी में लिख सकते हैं। आवाज़ अपने आप पहचानी जाती है, इसलिए सुधार करना पड़ सकता है।")
+        : t("This sets the language for voice and replies.", "यह आवाज़ और जवाब की भाषा तय करता है।");
     }
+    describe();
+    return el("div", { class: "card" }, [
+      el("label", { class: "field" }, [t("Voice and replies", "आवाज़ और जवाब"), choice]),
+      note,
+      el("label", { class: "field" }, [t("App menus", "ऐप मेनू"), ui]),
+    ]);
+  }
+
+  function confirmExpense(expense) {
+    openSheet("review-expense");
+    const body = $("sheet-body");
+    const merchant = el("input", { value: expense.merchant, maxlength: 80 });
+    const amount = el("input", { type: "text", inputmode: "decimal", value: expense.amountPaise ? (expense.amountPaise / 100).toFixed(2) : "" });
+    const category = el("select", {}, CATEGORIES.map(value => el("option", { value, text: value })));
+    category.value = expense.category || categorize(expense.merchant);
+    body.append(el("div", { class: "card" }, [
+      el("label", { class: "field" }, [t("Shop or person", "दुकान या व्यक्ति"), merchant]),
+      el("label", { class: "field" }, [t("Amount (₹)", "राशि (₹)"), amount]),
+      el("label", { class: "field" }, [t("Category", "श्रेणी"), category]),
+      el("button", { type: "button", class: "btn-primary", text: t("Save expense", "खर्च सहेजें"), onclick: () => {
+        const name = merchant.value.trim();
+        const amountPaise = toPaise(amount.value);
+        if (!name || !amountPaise) { toast(t("Enter a name and a valid amount.", "नाम और सही राशि लिखें।")); return; }
+        state.entries.unshift({ id: crypto.randomUUID ? crypto.randomUUID() : String(Date.now()), merchant: name, amountPaise, category: category.value, date: todayISO() });
+        closeSheet();
+        pushMessage("bot", t("Saved", "सहेजा गया") + " " + money(amountPaise) + " · " + name, t("From your records", "आपके रिकॉर्ड से"), false, state.lang);
+        lastReplyLanguage = state.lang;
+      } }),
+    ]));
   }
 
   function syncSendIcon() {
     const hasText = Boolean($("composer-input").value.trim());
-    const recording = Boolean(mediaRecorder);
-    const btn = $("btn-send-mic");
-    $("icon-mic").hidden = hasText || recording;
-    $("icon-send").hidden = !hasText || recording;
-    $("icon-stop").hidden = !recording;
-    btn.disabled = openingMic;
-    btn.classList.toggle("recording", recording);
-    const label = hasText ? t("Send message", "संदेश भेजें") : t("Speak to bit", "bit से बोलें");
-    btn.setAttribute("aria-label", recording ? t("Stop recording", "रिकॉर्डिंग रोकें") : label);
+    $("icon-mic").hidden = hasText;
+    $("icon-send").hidden = !hasText;
+    $("btn-send-mic").setAttribute("aria-label", hasText ? t("Send message", "संदेश भेजें") : t("Speak to bit", "bit से बोलें"));
   }
 
   /* ---- Slide-up sheets ---- */
@@ -507,7 +572,12 @@
       bills: t("Bill check & autopay guard", "बिल जाँच और ऑटोपे सुरक्षा"),
       split: t("Split a bill", "बिल बाँटें"),
       settings: t("Settings", "सेटिंग्स"),
+      language: t("Assistant language", "सहायक की भाषा"),
+      voice: t("Talk to bit", "bit से बोलें"),
+      "review-expense": t("Review expense", "खर्च की पुष्टि करें"),
     };
+    closeVoice();
+    $("sheet").dataset.view = kind;
     $("sheet-title").textContent = titles[kind];
     const body = $("sheet-body");
     body.replaceChildren();
@@ -516,6 +586,8 @@
     body.scrollTop = 0;
     $("sheet-title").focus();
 
+    if (kind === "voice") { showVoice(body); return; }
+    if (kind === "language") { body.append(languageSettings()); return; }
     if (kind === "budget") {
       const { spent, limit, left, used, fill } = budgetSnapshot();
       const meter = el("div", {
@@ -748,6 +820,7 @@
 
     if (kind === "settings") {
       body.append(
+        languageSettings(),
         el("div", { class: "card" }, [
           el("fieldset", { class: "theme-options" }, [
             el("legend", { text: t("Appearance", "दिखावट") }),
@@ -786,7 +859,7 @@
               onclick: () => {
                 state.apiKey = $("inp-api-key").value.trim();
                 saveState(); renderHeaderAndHero();
-                toast(state.apiKey ? t("Sarvam AI connected", "Sarvam AI जुड़ गया") : t("Key cleared", "कुंजी हटाई गई"));
+                toast(state.apiKey ? t("Sarvam key saved", "Sarvam कुंजी सहेजी गई") : t("Key cleared", "कुंजी हटाई गई"));
                 closeSheet();
               },
             }),
@@ -835,7 +908,7 @@
     }
   }
 
-  function closeSheet() { $("sheet").close(); }
+  function closeSheet() { closeVoice(); $("sheet").close(); }
 
   /* ---- Events ---- */
   $("btn-home").addEventListener("click", () => {
@@ -850,10 +923,9 @@
     $("composer-input").focus();
   });
   $("btn-settings").addEventListener("click", () => openSheet("settings"));
-  $("btn-lang").addEventListener("click", () => {
-    state.lang = state.lang === "hi-IN" ? "en-IN" : "hi-IN";
-    saveState(); renderHeaderAndHero(); syncSendIcon();
-  });
+  $("btn-lang").addEventListener("click", () => openSheet("language"));
+  $("btn-voice-home").addEventListener("click", () => openSheet("voice"));
+  $("connect-ai").addEventListener("click", () => openSheet("settings"));
   $("btn-briefing").addEventListener("click", () => handlePrompt("briefing"));
   $("btn-speaker").addEventListener("click", () => speakText(lastBotText));
   $("btn-plus").addEventListener("click", () => {
@@ -868,9 +940,14 @@
     if (event.clientX < left || event.clientX >= right || event.clientY < top || event.clientY >= bottom) closeSheet();
   });
   $("sheet").addEventListener("close", () => {
+    if ($("sheet").open) return;
+    closeVoice();
     const notice = $("toast");
     document.body.append(notice);
     notice.classList.remove("sheet-toast");
+  });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden && $("sheet").dataset.view === "voice" && $("sheet").open) closeSheet();
   });
 
   document.querySelectorAll("[data-open]").forEach((btn) => {
@@ -899,7 +976,7 @@
     }
   });
   $("btn-send-mic").addEventListener("click", () => {
-    if (mediaRecorder || !$("composer-input").value.trim()) toggleRecording();
+    if (!$("composer-input").value.trim()) openSheet("voice");
     else handlePrompt($("composer-input").value);
   });
   $("composer-form").addEventListener("submit", (e) => {
