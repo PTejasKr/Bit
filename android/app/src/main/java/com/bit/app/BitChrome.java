@@ -1,11 +1,19 @@
 package com.bit.app;
 
+import android.appwidget.AppWidgetManager;
+import android.content.ComponentName;
+import android.content.Context;
+import android.content.Intent;
+import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
 import android.os.Build;
+import android.provider.Settings;
 import android.view.Window;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsControllerCompat;
+import com.getcapacitor.JSObject;
 import com.getcapacitor.Plugin;
 import com.getcapacitor.PluginCall;
 import com.getcapacitor.PluginMethod;
@@ -13,7 +21,10 @@ import com.getcapacitor.annotation.CapacitorPlugin;
 
 @CapacitorPlugin(name = "BitChrome")
 public class BitChrome extends Plugin {
-    private static final int DARK_BACKGROUND = Color.rgb(11, 18, 22);
+    private static final int DARK_BACKGROUND = Color.rgb(5, 5, 7);
+    static final String WIDGET_PREFS = "bit_widgets";
+    static String pendingSharedText = null;
+    static String pendingSharedUri = null;
 
     @PluginMethod
     public void setTheme(PluginCall call) {
@@ -26,7 +37,6 @@ public class BitChrome extends Plugin {
         int background = Color.parseColor(color);
         getActivity().runOnUiThread(() -> {
             Window window = getActivity().getWindow();
-            // Older Android versions cannot draw dark navigation icons.
             boolean lightNavigation = light && Build.VERSION.SDK_INT >= Build.VERSION_CODES.O;
             window.setBackgroundDrawable(new ColorDrawable(background));
             getBridge().getWebView().setBackgroundColor(background);
@@ -39,5 +49,90 @@ public class BitChrome extends Plugin {
             insets.setAppearanceLightNavigationBars(lightNavigation);
             call.resolve();
         });
+    }
+
+    @PluginMethod
+    public void syncWidgets(PluginCall call) {
+        Context ctx = getContext();
+        SharedPreferences.Editor ed = ctx.getSharedPreferences(WIDGET_PREFS, Context.MODE_PRIVATE).edit();
+        ed.putString("budgetLeft", call.getString("budgetLeft", "₹0"));
+        ed.putString("budgetSub", call.getString("budgetSub", "Monthly budget"));
+        ed.putInt("budgetPct", call.getInt("budgetPct", 0));
+        ed.putString("splitsValue", call.getString("splitsValue", "0"));
+        ed.putString("splitsSub", call.getString("splitsSub", "0 active splits"));
+        ed.putString("alternativesValue", call.getString("alternativesValue", "0"));
+        ed.putString("alternativesSub", call.getString("alternativesSub", "0 alternatives verified"));
+        ed.apply();
+
+        AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+        BudgetLeftWidgetProvider.updateAll(ctx, mgr);
+        SplitsWidgetProvider.updateAll(ctx, mgr);
+        AlternativesWidgetProvider.updateAll(ctx, mgr);
+        call.resolve(new JSObject().put("synced", true));
+    }
+
+    @PluginMethod
+    public void openAssistantSettings(PluginCall call) {
+        Intent intent = new Intent(Settings.ACTION_VOICE_INPUT_SETTINGS);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        try {
+            getContext().startActivity(intent);
+        } catch (Exception e) {
+            Intent fallback = new Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS);
+            fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+            getContext().startActivity(fallback);
+        }
+        call.resolve(new JSObject().put("opened", true));
+    }
+
+    @PluginMethod
+    public void pinWidget(PluginCall call) {
+        String widget = call.getString("widget", "budget");
+        Context ctx = getContext();
+        AppWidgetManager mgr = AppWidgetManager.getInstance(ctx);
+        Class<?> cls = BudgetLeftWidgetProvider.class;
+        if ("splits".equals(widget)) cls = SplitsWidgetProvider.class;
+        else if ("alternatives".equals(widget)) cls = AlternativesWidgetProvider.class;
+
+        boolean requested = false;
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && mgr.isRequestPinAppWidgetSupported()) {
+            requested = mgr.requestPinAppWidget(new ComponentName(ctx, cls), null, null);
+        }
+        call.resolve(new JSObject().put("requested", requested));
+    }
+
+    @PluginMethod
+    public void shareToWhatsApp(PluginCall call) {
+        String text = call.getString("text", "");
+        Context ctx = getContext();
+        PackageManager pm = ctx.getPackageManager();
+        Intent send = new Intent(Intent.ACTION_SEND);
+        send.setType("text/plain");
+        send.putExtra(Intent.EXTRA_TEXT, text);
+        send.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+
+        for (String pkg : new String[] { "com.whatsapp", "com.whatsapp.w4b" }) {
+            try {
+                pm.getPackageInfo(pkg, 0);
+                send.setPackage(pkg);
+                ctx.startActivity(send);
+                call.resolve(new JSObject().put("target", pkg));
+                return;
+            } catch (PackageManager.NameNotFoundException ignored) { }
+        }
+        Intent chooser = Intent.createChooser(send, "Share with WhatsApp group");
+        chooser.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        ctx.startActivity(chooser);
+        call.resolve(new JSObject().put("target", "chooser"));
+    }
+
+    @PluginMethod
+    public void getSharedIntent(PluginCall call) {
+        JSObject out = new JSObject();
+        if (pendingSharedText != null) out.put("text", pendingSharedText);
+        if (pendingSharedUri != null) out.put("uri", pendingSharedUri);
+        pendingSharedText = null;
+        pendingSharedUri = null;
+        call.resolve(out);
     }
 }

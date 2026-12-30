@@ -43,10 +43,10 @@ test('system mode follows changes and updates the app chrome', () => {
   assert.equal(app.dataset.theme, 'light');
   app.changeSystem(true);
   assert.equal(app.dataset.theme, 'dark');
-  assert.equal(app.meta.content, '#0b1216');
+  assert.equal(app.meta.content, '#050507');
   assert.deepEqual(app.chrome, [
-    { light: true, background: '#f6eee1' },
-    { light: false, background: '#0b1216' },
+    { light: true, background: '#f4f2ec' },
+    { light: false, background: '#050507' },
   ]);
 });
 

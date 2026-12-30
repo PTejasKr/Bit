@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_splits_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_bg_rose"
+    android:orientation="vertical"
+    android:gravity="center"
+    android:padding="16dp">
+    <TextView android:layout_width="wrap_content" android:layout_height="wrap_content" android:text="@string/widget_splits_title" android:textColor="#EEFFFFFF" android:textSize="12sp" />
+    <TextView android:id="@+id/widget_splits_value" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="0" android:textColor="#FFFFFF" android:textSize="26sp" android:textStyle="bold" />
+    <TextView android:id="@+id/widget_splits_sub" android:layout_width="wrap_content" android:layout_height="wrap_content" android:layout_marginTop="4dp" android:text="0 active splits" android:textColor="#DDFFFFFF" android:textSize="11sp" />
+</LinearLayout>

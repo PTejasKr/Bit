@@ -18,6 +18,9 @@
       { id: "seed-2", merchant: "Uber", category: "Travel", amountPaise: 18500, date: todayISO() },
     ],
     splits: [],
+    alternatives: [],
+    whatsappGroup: "",
+    keepLastSynced: "",
     messages: [],
   });
 
@@ -166,6 +169,106 @@
     return { merchant, amountPaise, category: categorize(merchant) };
   }
 
+  function renderWidgets() {
+    const { spent, limit, left, fill } = budgetSnapshot();
+    const activeSplits = (state.splits || []).filter((s) => !s?.settled);
+    const splitsTotal = activeSplits.reduce((sum, s) => sum + Number(s?.totalPaise || 0), 0);
+    const alts = state.alternatives || [];
+    const altSaved = alts.reduce((sum, a) => sum + Math.max(0, Number(a?.savedPaise || 0)), 0);
+
+    const budgetVal = left < 0 ? `${money(Math.abs(left))} over` : money(left);
+    const budgetSub = `${money(spent)} of ${money(limit)}`;
+    const splitsVal = splitsTotal > 0 ? money(splitsTotal) : String(activeSplits.length);
+    const splitsSub = activeSplits.length === 1 ? t("1 active split", "1 सक्रिय बँटवारा") : `${activeSplits.length} ${t("active splits", "सक्रिय बँटवारे")}`;
+    const altVal = altSaved > 0 ? money(altSaved) : String(alts.length);
+    const altSub = alts.length === 1 ? t("1 alternative verified", "1 विकल्प पुष्ट") : `${alts.length} ${t("alternatives verified", "विकल्प पुष्ट")}`;
+
+    if ($("widget-budget-label")) $("widget-budget-label").textContent = left < 0 ? t("Over Budget", "बजट से अधिक") : t("Budget Left", "बाकी बजट");
+    if ($("widget-budget-val")) $("widget-budget-val").textContent = budgetVal;
+    if ($("widget-budget-sub")) $("widget-budget-sub").textContent = budgetSub;
+    if ($("widget-splits-val")) $("widget-splits-val").textContent = splitsVal;
+    if ($("widget-splits-sub")) $("widget-splits-sub").textContent = splitsSub;
+    if ($("widget-alt-val")) $("widget-alt-val").textContent = altVal;
+    if ($("widget-alt-sub")) $("widget-alt-sub").textContent = altSub;
+
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (chrome?.syncWidgets) {
+      chrome.syncWidgets({
+        budgetLeft: budgetVal,
+        budgetSub,
+        budgetPct: Math.max(0, Math.min(100, Math.round(fill))),
+        splitsValue: splitsVal,
+        splitsSub,
+        alternativesValue: altVal,
+        alternativesSub: altSub,
+      }).catch(() => {});
+    }
+  }
+
+  function formatSummaryNote() {
+    const { spent, limit, left } = budgetSnapshot();
+    const lines = [
+      `${state.whatsappGroup ? `[${state.whatsappGroup}] ` : ""}bit · ${todayISO().slice(0, 7)}`,
+      `${t("Spent", "खर्च")}: ${money(spent)} / ${money(limit)} (${left < 0 ? `${money(Math.abs(left))} over` : `${money(left)} left`})`,
+    ];
+    const recent = state.entries.slice(0, 5);
+    if (recent.length) {
+      lines.push("", t("Recent entries:", "हाल के खर्च:"));
+      recent.forEach((row) => lines.push(`- ${row.date} · ${row.merchant}: ${money(row.amountPaise)}`));
+    }
+    const alts = state.alternatives || [];
+    if (alts.length) {
+      const saved = alts.reduce((s, a) => s + Math.max(0, a.savedPaise || 0), 0);
+      lines.push("", `${t("Alternatives sourced", "खोजे गए विकल्प")}: ${alts.length} (${money(saved)} saved)`);
+    }
+    return lines.join("\n");
+  }
+
+  async function shareTextToWhatsApp(text) {
+    const chrome = window.Capacitor?.Plugins?.BitChrome;
+    if (chrome?.shareToWhatsApp) {
+      try {
+        await chrome.shareToWhatsApp({ text });
+        return true;
+      } catch {
+        // fall through to browser share / wa.me
+      }
+    }
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: "bit", text });
+        return true;
+      } catch (err) {
+        if (err?.name === "AbortError") return false;
+      }
+    }
+    window.open(`https://wa.me/?text=${encodeURIComponent(text)}`, "_blank", "noopener,noreferrer");
+    return true;
+  }
+
+  async function syncToKeepNotes() {
+    const text = formatSummaryNote();
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: `bit · ${todayISO().slice(0, 7)}`, text });
+        state.keepLastSynced = new Date().toISOString();
+        saveState();
+        toast(t("Shared to notes app", "नोट्स ऐप में साझा हुआ"));
+        return;
+      } catch (err) {
+        if (err?.name === "AbortError") return;
+      }
+    }
+    try {
+      await navigator.clipboard.writeText(text);
+      state.keepLastSynced = new Date().toISOString();
+      saveState();
+      toast(t("Copied for Google Keep", "Google Keep के लिए कॉपी हुआ"));
+    } catch {
+      toast(t("Copy blocked — use WhatsApp or copy manually", "कॉपी नहीं हो सका"));
+    }
+  }
+
   function renderHeaderAndHero() {
     const { spent, limit, left, used, fill } = budgetSnapshot();
     $("balance-amount").textContent = money(Math.abs(left));
@@ -192,6 +295,7 @@
     $("home").hidden = viewingChat;
     $("messages").hidden = !viewingChat;
     $("chat-tools").hidden = !viewingChat;
+    renderWidgets();
   }
 
   function renderMessages() {
@@ -715,6 +819,11 @@
                   `Overcharged by ${money(diff)} on ${name}. Polite reply: “The listed MRP for ${name} is ${money(fair)}. Could you revise the quote from ${money(quoted)}?”`,
                   `${name} पर ${money(diff)} ज़्यादा हैं। संदेश: “${name} की MRP ${money(fair)} है। क्या बिल ${money(quoted)} से कम कर सकते हैं?”`
                 );
+                state.alternatives = state.alternatives || [];
+                state.alternatives.unshift({ name, savedPaise: diff, quotedPaise: quoted, fairPaise: fair, date: todayISO() });
+                state.alternatives = state.alternatives.slice(0, 50);
+                saveState();
+                renderWidgets();
                 out.textContent = msg;
                 lastBotText = msg;
               } else {
@@ -792,6 +901,11 @@
               }
               const rows = shares.map((share, i) => `${t("Person", "व्यक्ति")} ${i + 1}: ${money(share)}`);
               const shareText = `${t("Bill split", "बिल विभाजन")} (${money(total)}):\n${rows.join("\n")}`;
+              state.splits = state.splits || [];
+              state.splits.unshift({ id: String(Date.now()), totalPaise: total, people: n, settled: false, date: todayISO() });
+              state.splits = state.splits.slice(0, 30);
+              saveState();
+              renderWidgets();
               out.append(el("div", { text: shareText, class: "split-result" }));
               const actions = el("div", { class: "split-actions" });
               actions.append(el("button", {
@@ -805,6 +919,15 @@
                   } catch {
                     toast(t("Could not copy. Select the split text to copy it.", "कॉपी नहीं हो सका। हिस्सों का टेक्स्ट चुनकर कॉपी करें।"));
                   }
+                },
+              }));
+              actions.append(el("button", {
+                type: "button",
+                class: "btn-secondary",
+                text: t("Share to WhatsApp", "WhatsApp पर भेजें"),
+                onclick: () => {
+                  const prefix = state.whatsappGroup ? `[${state.whatsappGroup}]\n` : "";
+                  shareTextToWhatsApp(prefix + shareText);
                 },
               }));
               const share = shares.at(-1);
@@ -832,8 +955,8 @@
             el("legend", { text: t("Appearance", "दिखावट") }),
             ...[
               ["system", t("System", "सिस्टम")],
-              ["light", t("Light", "हल्का")],
-              ["dark", t("Dark", "गहरा")],
+              ["light", t("Light · PULSE", "हल्का · PULSE")],
+              ["dark", t("Dark · Liquid Glass", "गहरा · Liquid Glass")],
             ].map(([value, label]) => {
               const radio = el("input", {
                 type: "radio", name: "appearance", value,
@@ -843,6 +966,77 @@
               return el("label", { class: "theme-option" }, [radio, label]);
             }),
           ]),
+        ]),
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Digital Assistant & Sharing", "डिजिटल असिस्टेंट और शेयर") }),
+          el("p", {
+            class: "muted-note",
+            text: t(
+              "Switch your Android default digital assistant to bit, route shared bills/UPI SMS here, and share splits straight to WhatsApp groups.",
+              "Android में डिफ़ॉल्ट डिजिटल असिस्टेंट bit चुनें, शेयर किए गए बिल यहाँ खोलें और बँटवारे WhatsApp पर भेजें।"
+            ),
+          }),
+          el("button", {
+            type: "button",
+            class: "btn-secondary",
+            text: t("Set bit as default assistant", "bit को डिफ़ॉल्ट असिस्टेंट बनाएँ"),
+            onclick: async () => {
+              const chrome = window.Capacitor?.Plugins?.BitChrome;
+              if (chrome?.openAssistantSettings) {
+                await chrome.openAssistantSettings().catch(() => {});
+              } else {
+                toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
+              }
+            },
+          }),
+          el("label", { class: "field" }, [
+            t("Default WhatsApp group label", "डिफ़ॉल्ट WhatsApp समूह नाम"),
+            el("input", {
+              id: "inp-wa-group",
+              value: state.whatsappGroup || "",
+              placeholder: t("e.g. Flatmates", "उदा. रूममेट्स"),
+              oninput: (e) => { state.whatsappGroup = e.target.value; saveState(); },
+            }),
+          ]),
+          el("div", { class: "pair" }, [
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Share summary to WhatsApp", "सारांश WhatsApp पर भेजें"),
+              onclick: () => shareTextToWhatsApp(formatSummaryNote()),
+            }),
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: t("Sync to Keep Notes", "Keep Notes में सिंक"),
+              onclick: () => syncToKeepNotes(),
+            }),
+          ]),
+          state.keepLastSynced ? el("small", { class: "muted-note", text: `${t("Last Keep sync", "आख़िरी सिंक")}: ${new Date(state.keepLastSynced).toLocaleString("en-IN")}` }) : null,
+        ]),
+        el("div", { class: "card" }, [
+          el("h3", { text: t("Home Screen Widgets", "होम स्क्रीन विजेट्स") }),
+          el("p", { class: "muted-note", text: t("Pin live Sotto-style widgets for Budget Left, Splits, and Alternatives Sourced.", "होम स्क्रीन पर Budget Left, Splits और Alternatives विजेट जोड़ें।") }),
+          ...[
+            ["budget", t("Pin Budget Left widget", "Budget Left विजेट जोड़ें")],
+            ["splits", t("Pin Splits widget", "Splits विजेट जोड़ें")],
+            ["alternatives", t("Pin Alternatives widget", "Alternatives विजेट जोड़ें")],
+          ].map(([widget, label]) =>
+            el("button", {
+              type: "button",
+              class: "btn-secondary",
+              text: label,
+              onclick: async () => {
+                const chrome = window.Capacitor?.Plugins?.BitChrome;
+                if (chrome?.pinWidget) {
+                  const res = await chrome.pinWidget({ widget }).catch(() => ({ requested: false }));
+                  toast(res?.requested ? t("Pin prompt sent", "विजेट जोड़ने का अनुरोध भेजा गया") : t("Long-press home screen → Widgets → bit", "होम स्क्रीन दबाकर रखें → Widgets → bit"));
+                } else {
+                  toast(t("Available inside the Android APK", "यह Android APK में उपलब्ध है"));
+                }
+              },
+            })
+          ),
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Sarvam AI Key (stored only on this device)", "Sarvam AI कुंजी (सिर्फ इसी फोन पर सेव)") }),
@@ -993,4 +1187,17 @@
   renderHeaderAndHero();
   renderMessages();
   syncSendIcon();
+
+  function applySharedText(text) {
+    if (!text) return;
+    viewingChat = true;
+    renderHeaderAndHero();
+    $("composer-input").value = String(text).slice(0, 1500);
+    syncSendIcon();
+    $("composer-input").focus();
+  }
+  window.addEventListener("bit:shared", (event) => applySharedText(event?.detail?.text));
+  window.Capacitor?.Plugins?.BitChrome?.getSharedIntent?.()
+    .then((res) => { if (res?.text) applySharedText(res.text); })
+    .catch(() => {});
 })();

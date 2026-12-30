@@ -4,4 +4,7 @@
     <string name="title_activity_main">bit</string>
     <string name="package_name">com.bit.app</string>
     <string name="custom_url_scheme">com.bit.app</string>
+    <string name="widget_budget_title">Budget Left</string>
+    <string name="widget_splits_title">Splits</string>
+    <string name="widget_alt_title">Alternatives Sourced</string>
 </resources>

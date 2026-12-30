@@ -49,7 +49,7 @@ jobs:
         run: |
           apk=android/app/build/outputs/apk/debug/app-debug.apk
           "$BIT_ANDROID_SDK/build-tools/35.0.0/apksigner" verify "$apk"
-          for asset in index.html styles.css appearance.js assistant-core.js voice-capture.js voice-pcm.js app.js; do
+          for asset in index.html styles.css sotto.css appearance.js assistant-core.js voice-capture.js voice-pcm.js app.js; do
             unzip -p "$apk" "assets/public/$asset" | cmp "www/$asset" -
           done
           cp "$apk" bit-debug.apk

@@ -1,0 +1,306 @@
+/* bit — Sotto Liquid Glass Dark Mode & PULSE Light Mode (120Hz GPU-composited) */
+
+:root {
+  --font-ui: "Plus Jakarta Sans", system-ui, -apple-system, "Segoe UI", sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, monospace;
+  --sotto-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --sotto-spring: cubic-bezier(0.16, 1, 0.3, 1);
+  --sotto-gold: #f5d547;
+  --sotto-lime: #d7fe47;
+  --sotto-orange: #ff5a1f;
+}
+
+@keyframes sottoReveal {
+  from {
+    opacity: 0;
+    transform: translate3d(0, 12px, 0) scale(0.985);
+    filter: blur(6px);
+  }
+  to {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+    filter: blur(0);
+  }
+}
+
+body {
+  font-family: var(--font-ui);
+  -webkit-font-smoothing: antialiased;
+  text-rendering: optimizeLegibility;
+}
+
+/* ---------- Dark Sotto Liquid Glass ---------- */
+:root[data-theme="dark"] body {
+  background:
+    radial-gradient(64vw 48vw at 10% -4%, #1d399c52 0%, transparent 62%),
+    radial-gradient(58vw 46vw at 92% 8%, #d92b4b30 0%, transparent 60%),
+    radial-gradient(62vw 42vw at 72% 96%, #c47e1a29 0%, transparent 64%),
+    #050507;
+}
+
+:root[data-theme="dark"] :is(.ask-card, .budget-card, .tool-list, .msg.bot) {
+  background: linear-gradient(155deg, rgba(255, 255, 255, 0.085) 0%, rgba(255, 255, 255, 0.032) 100%);
+  backdrop-filter: blur(28px) saturate(165%);
+  -webkit-backdrop-filter: blur(28px) saturate(165%);
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  border-top-color: rgba(255, 255, 255, 0.34);
+  border-radius: 30px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 20px 52px rgba(0, 0, 0, 0.48);
+  animation: sottoReveal 420ms var(--sotto-ease) backwards;
+}
+
+:root[data-theme="dark"] .budget-card { animation-delay: 50ms; }
+:root[data-theme="dark"] .sotto-widgets { animation: sottoReveal 440ms var(--sotto-ease) 95ms backwards; }
+:root[data-theme="dark"] .tool-list { animation-delay: 140ms; overflow: hidden; }
+
+:root[data-theme="dark"] .tool-row + .tool-row {
+  border-top-color: rgba(255, 255, 255, 0.1);
+}
+:root[data-theme="dark"] .tool-row:hover,
+:root[data-theme="dark"] .tool-row:active {
+  background: rgba(255, 255, 255, 0.08);
+}
+
+:root[data-theme="dark"] .icon-btn,
+:root[data-theme="dark"] .round-btn:not(.accent):not(.ghost) {
+  background: rgba(255, 255, 255, 0.075);
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-top-color: rgba(255, 255, 255, 0.3);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  border-radius: 999px;
+}
+
+:root[data-theme="dark"] .composer-card {
+  background: rgba(12, 13, 20, 0.88);
+  backdrop-filter: blur(36px) saturate(185%);
+  -webkit-backdrop-filter: blur(36px) saturate(185%);
+  border: 1px solid rgba(255, 255, 255, 0.24);
+  border-top-color: rgba(255, 255, 255, 0.42);
+  border-radius: 999px;
+  padding: 6px 8px 6px 12px;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.28),
+    0 22px 54px rgba(0, 0, 0, 0.68);
+}
+
+:root[data-theme="dark"] .composer-card:has(.composer-menu:not([hidden])) {
+  border-radius: 26px;
+}
+
+:root[data-theme="dark"] .round-btn.accent {
+  background: #ffffff;
+  color: #060608;
+  border-radius: 999px;
+  box-shadow: 0 8px 24px rgba(255, 255, 255, 0.22);
+}
+
+:root[data-theme="dark"] .sheet {
+  background: rgba(12, 13, 18, 0.9);
+  backdrop-filter: blur(34px) saturate(175%);
+  -webkit-backdrop-filter: blur(34px) saturate(175%);
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 30px;
+}
+
+:root[data-theme="dark"] .card {
+  background: rgba(255, 255, 255, 0.055);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 24px;
+}
+
+:root[data-theme="dark"] .mode-label {
+  background: rgba(245, 213, 71, 0.14);
+  color: var(--sotto-gold);
+  border: 1px solid rgba(245, 213, 71, 0.28);
+  border-radius: 999px;
+}
+
+/* ---------- Light PULSE Minimal ---------- */
+:root[data-theme="light"] :is(.ask-card, .budget-card, .tool-list) {
+  border-radius: 30px;
+}
+:root[data-theme="light"] .ask-card {
+  background: #0e0f0c;
+  color: #f4f2ec;
+  border: 0;
+}
+:root[data-theme="light"] .ask-card p {
+  color: #f4f2ecc9;
+}
+:root[data-theme="light"] .ask-card .btn-primary {
+  background: var(--sotto-lime);
+  color: #0e0f0c;
+}
+:root[data-theme="light"] .ask-card .btn-secondary {
+  background: #f4f2ec1f;
+  color: #f4f2ec;
+  border-color: #f4f2ec33;
+}
+:root[data-theme="light"] .composer-card {
+  background: #0e0f0cf2;
+  color: #f4f2ec;
+  border: 0;
+  border-radius: 999px;
+  padding: 6px 8px 6px 12px;
+}
+:root[data-theme="light"] #composer-input {
+  color: #f4f2ec;
+}
+:root[data-theme="light"] #composer-input::placeholder {
+  color: #f4f2ec99;
+}
+:root[data-theme="light"] .composer-card .round-btn:not(.accent) {
+  background: #f4f2ec1f;
+  color: #f4f2ec;
+  border-color: transparent;
+  border-radius: 999px;
+}
+:root[data-theme="light"] .composer-card .round-btn.accent {
+  background: var(--sotto-lime);
+  color: #0e0f0c;
+  border-radius: 999px;
+}
+
+/* ---------- Home Screen Widgets (2-up glowing squircles + amber stacked) ---------- */
+.sotto-widgets {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.sotto-widget-card {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  gap: 6px;
+  min-height: 140px;
+  padding: 18px 14px;
+  border-radius: 30px;
+  border: 1px solid rgba(255, 255, 255, 0.28);
+  color: #ffffff;
+  overflow: hidden;
+  box-shadow:
+    inset 0 1px 1px rgba(255, 255, 255, 0.38),
+    0 16px 36px rgba(0, 0, 0, 0.34);
+  transition: transform 220ms var(--sotto-spring), opacity 180ms var(--sotto-ease);
+  will-change: transform;
+}
+
+.sotto-widget-card:active {
+  transform: scale(0.975) translateZ(0);
+}
+
+.sotto-widget-card::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background:
+    radial-gradient(90% 55% at 50% 0%, rgba(255, 255, 255, 0.2), transparent 65%),
+    linear-gradient(180deg, rgba(0, 0, 0, 0.04) 0%, rgba(0, 0, 0, 0.38) 100%);
+  pointer-events: none;
+}
+
+.sotto-widget-card > * {
+  position: relative;
+  z-index: 1;
+}
+
+.sotto-widget-card[data-tone="rose"] {
+  background: radial-gradient(circle at 50% 38%, #c91e43 0%, #9f1b3c 56%, #63182f 100%);
+}
+.sotto-widget-card[data-tone="cobalt"] {
+  background: linear-gradient(162deg, #0d1a60 0%, #1d3c99 48%, #4d5f88 82%, #7d5c62 100%);
+}
+.sotto-widget-card[data-tone="amber"] {
+  grid-column: 1 / -1;
+  min-height: 92px;
+  flex-direction: row;
+  justify-content: space-between;
+  align-items: center;
+  text-align: start;
+  padding: 16px 20px;
+  background: radial-gradient(120% 130% at 96% 8%, #b36f12d4 0%, #2d202be6 52%, #24304ae0 100%);
+}
+
+:root[data-theme="light"] .sotto-widget-card {
+  border: 0;
+  box-shadow: 0 2px 10px #0e0f0c14;
+}
+:root[data-theme="light"] .sotto-widget-card::before {
+  display: none;
+}
+:root[data-theme="light"] .sotto-widget-card[data-tone="rose"] {
+  background: var(--sotto-orange);
+  color: #ffffff;
+}
+:root[data-theme="light"] .sotto-widget-card[data-tone="cobalt"] {
+  background: var(--sotto-lime);
+  color: #0e0f0c;
+}
+:root[data-theme="light"] .sotto-widget-card[data-tone="cobalt"] .sotto-widget-meta {
+  color: #26291e;
+}
+:root[data-theme="light"] .sotto-widget-card[data-tone="cobalt"] .sotto-widget-delta {
+  border-bottom-color: #0e0f0c;
+}
+:root[data-theme="light"] .sotto-widget-card[data-tone="amber"] {
+  background: #0e0f0c;
+  color: #f4f2ec;
+}
+
+.sotto-widget-label {
+  font-size: 0.78rem;
+  font-weight: 500;
+  opacity: 0.9;
+}
+.sotto-widget-value {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 5px;
+  font-size: clamp(1.38rem, 4.6vw, 1.95rem);
+  font-weight: 600;
+  letter-spacing: -0.025em;
+  font-variant-numeric: tabular-nums;
+}
+.sotto-widget-meta {
+  font-size: 0.72rem;
+  opacity: 0.88;
+  font-variant-numeric: tabular-nums;
+}
+.sotto-widget-copy {
+  display: grid;
+  gap: 3px;
+}
+.sotto-widget-delta {
+  width: 0;
+  height: 0;
+  border-left: 4px solid transparent;
+  border-right: 4px solid transparent;
+  border-bottom: 6px solid var(--sotto-gold);
+  display: inline-block;
+  transform: translateY(-2px);
+}
+
+/* ---------- 120Hz button press polish ---------- */
+:is(button, .tool-row) {
+  transition: transform 200ms var(--sotto-spring), background-color 180ms var(--sotto-ease);
+}
+button:active {
+  transform: scale(0.978) translateZ(0);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root[data-theme="dark"] :is(.ask-card, .budget-card, .tool-list, .sotto-widgets, .msg.bot),
+  button,
+  .tool-row,
+  .sotto-widget-card {
+    animation: none !important;
+    transition: none !important;
+  }
+}

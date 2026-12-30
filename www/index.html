@@ -3,11 +3,15 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content" />
-  <meta name="theme-color" content="#0b1216" />
+  <meta name="theme-color" content="#050507" />
   <title>bit</title>
   <link rel="icon" type="image/svg+xml" href="./assets/bit-rupee-8bit.svg" />
   <link rel="apple-touch-icon" href="./assets/bit-icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;600&family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" />
   <link rel="stylesheet" href="./styles.css" />
+  <link rel="stylesheet" href="./sotto.css" />
   <script src="./appearance.js"></script>
 </head>
 <body>
@@ -60,6 +64,30 @@
             <span id="budget-fill"></span>
           </div>
           <p class="budget-detail" id="budget-detail"></p>
+        </section>
+
+        <section class="sotto-widgets" aria-label="Home widgets">
+          <button type="button" class="sotto-widget-card" data-tone="rose" data-open="split">
+            <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-6m0 0-6-6m6 6 6-6M3 9V5h4m10 0h4v4"/></svg>
+            <span class="sotto-widget-label" data-en="Splits" data-hi="बँटवारे">Splits</span>
+            <strong class="sotto-widget-value"><span id="widget-splits-val">0</span><i class="sotto-widget-delta" aria-hidden="true"></i></strong>
+            <span class="sotto-widget-meta" id="widget-splits-sub">0 active splits</span>
+          </button>
+
+          <button type="button" class="sotto-widget-card" data-tone="cobalt" data-open="budget">
+            <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/></svg>
+            <span class="sotto-widget-label" id="widget-budget-label" data-en="Budget Left" data-hi="बाकी बजट">Budget Left</span>
+            <strong class="sotto-widget-value"><span id="widget-budget-val">₹0</span><i class="sotto-widget-delta" aria-hidden="true"></i></strong>
+            <span class="sotto-widget-meta" id="widget-budget-sub">₹0 of ₹0</span>
+          </button>
+
+          <button type="button" class="sotto-widget-card" data-tone="amber" data-open="bills">
+            <div class="sotto-widget-copy">
+              <span class="sotto-widget-label" data-en="Alternatives Sourced" data-hi="खोजे गए विकल्प">Alternatives Sourced</span>
+              <span class="sotto-widget-meta" id="widget-alt-sub">0 alternatives verified</span>
+            </div>
+            <strong class="sotto-widget-value"><span id="widget-alt-val">0</span> <span aria-hidden="true">→</span></strong>
+          </button>
         </section>
 
         <nav class="tool-list" aria-label="Money tools">
