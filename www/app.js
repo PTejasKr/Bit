@@ -602,11 +602,20 @@
     if (!splash || !grid) return;
     if (sessionStorage.getItem("bit.splash.seen") === "1") return;
     grid.replaceChildren();
-    for (let i = 0; i < 160; i++) {
-      const cell = document.createElement("span");
-      cell.className = "pixel-cell";
-      cell.style.animationDelay = `${((i * 37) % 640)}ms`;
-      grid.append(cell);
+    const cols = 16;
+    const rows = 24;
+    for (let r = 0; r < rows; r++) {
+      for (let c = 0; c < cols; c++) {
+        const dx = (c - (cols - 1) / 2) / (cols / 2);
+        const dy = (r - rows * 0.44) / (rows / 2);
+        const dist = Math.hypot(dx, dy);
+        const cell = document.createElement("span");
+        cell.className = "pixel-cell";
+        cell.style.animationDelay = `${Math.round(dist * 340 + ((r * 13 + c * 7) % 160))}ms`;
+        cell.style.setProperty("--px-peak", String(Math.max(0.12, 0.58 - dist * 0.34).toFixed(2)));
+        cell.style.setProperty("--px-rest", String(Math.max(0.03, 0.14 - dist * 0.08).toFixed(2)));
+        grid.append(cell);
+      }
     }
     splash.hidden = false;
     const hideSplash = () => {
@@ -1859,20 +1868,27 @@
         ]),
         el("div", { class: "card" }, [
           el("h3", { text: t("Font", "फ़ॉन्ट") }),
-          el("div", { class: "btn-row", role: "group", "aria-label": t("App font", "ऐप फ़ॉन्ट") }, [
-            ["jakarta", "Jakarta"],
-            ["system", "System"],
-            ["mono", "Mono"],
-          ].map(([preset, label]) => el("button", {
-            type: "button",
-            class: "btn-secondary",
-            text: label,
-            onclick: async () => {
-              saveFontPref({ preset, name: "", dataUrl: "" });
-              await applySavedFont();
-              toast(t(`Font set to ${label}`, `फ़ॉन्ट ${label} सेट हुआ`));
-            },
-          }))),
+          (() => {
+            let currentPreset = "jakarta";
+            try { currentPreset = JSON.parse(localStorage.getItem(FONT_KEY) || "{}").preset || "jakarta"; } catch {}
+            return el("div", { class: "btn-row", role: "group", "aria-label": t("App font", "ऐप फ़ॉन्ट") }, [
+              ["jakarta", "Jakarta"],
+              ["system", "System"],
+              ["mono", "Mono"],
+            ].map(([preset, label]) => el("button", {
+              type: "button",
+              class: "btn-secondary",
+              "aria-pressed": String(currentPreset === preset),
+              text: label,
+              onclick: async (event) => {
+                saveFontPref({ preset, name: "", dataUrl: "" });
+                await applySavedFont();
+                event.currentTarget.parentElement.querySelectorAll("button").forEach((b) => b.setAttribute("aria-pressed", "false"));
+                event.currentTarget.setAttribute("aria-pressed", "true");
+                toast(t(`Font set to ${label}`, `फ़ॉन्ट ${label} सेट हुआ`));
+              },
+            })));
+          })(),
           (() => {
             const fontInput = el("input", {
               type: "file",
@@ -1919,7 +1935,7 @@
           })(),
         ]),
         el("div", { class: "card" }, [
-          el("h3", { text: t("Sarvam AI Key (stored only on this device)", "Sarvam AI कुंजी (सिर्फ इसी फोन पर सेव)") }),
+          el("h3", { text: t("Sarvam AI key", "Sarvam AI कुंजी") }),
           el("p", {
             class: "muted-note",
             text: t(

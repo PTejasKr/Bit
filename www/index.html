@@ -26,10 +26,14 @@
 
       <div class="topbar-actions">
         <button type="button" class="icon-btn text-btn" id="btn-chat" data-en="Chat" data-hi="बातचीत" hidden>Chat</button>
-        <button type="button" class="icon-btn text-btn" id="btn-minimise" aria-label="Minimise assistant" data-en="Minimise" data-hi="छोटा करें">Minimise</button>
         <button type="button" class="icon-btn text-btn" id="btn-lang" aria-label="Assistant language">English</button>
-        <button type="button" class="icon-btn" id="btn-settings" aria-label="Settings">
-          <svg viewBox="0 0 24 24" width="19" height="19" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <button type="button" class="icon-btn icon-circle" id="btn-minimise" aria-label="Minimise assistant" title="Minimise">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="m6 9 6 6 6-6" />
+          </svg>
+        </button>
+        <button type="button" class="icon-btn icon-circle" id="btn-settings" aria-label="Settings">
+          <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
             <circle cx="12" cy="12" r="3" />
             <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.604.852.997 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z" />
           </svg>
@@ -69,43 +73,43 @@
 
         <section class="sotto-widgets" aria-label="Home widgets">
           <button type="button" class="sotto-widget-card" data-tone="rose" data-open="split">
-            <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-6m0 0-6-6m6 6 6-6M3 9V5h4m10 0h4v4"/></svg>
-            <span class="sotto-widget-label" data-en="Splits" data-hi="बँटवारे">Splits</span>
+            <div class="sotto-widget-head">
+              <span class="sotto-widget-icon-wrap">
+                <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 20v-6m0 0-6-6m6 6 6-6M3 9V5h4m10 0h4v4"/></svg>
+              </span>
+              <span class="sotto-widget-label" data-en="Splits" data-hi="बँटवारे">Splits</span>
+            </div>
             <strong class="sotto-widget-value"><span id="widget-splits-val">0</span><i class="sotto-widget-delta" aria-hidden="true"></i></strong>
             <span class="sotto-widget-meta" id="widget-splits-sub">0 active splits</span>
           </button>
 
-          <button type="button" class="sotto-widget-card" data-tone="cobalt" data-open="budget">
-            <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/></svg>
-            <span class="sotto-widget-label" id="widget-budget-label" data-en="Budget Left" data-hi="बाकी बजट">Budget Left</span>
-            <strong class="sotto-widget-value"><span id="widget-budget-val">₹0</span><i class="sotto-widget-delta" aria-hidden="true"></i></strong>
-            <span class="sotto-widget-meta" id="widget-budget-sub">₹0 of ₹0</span>
-          </button>
-
           <button type="button" class="sotto-widget-card" data-tone="amber" data-open="bills">
-            <div class="sotto-widget-copy">
-              <span class="sotto-widget-label" data-en="Quote comparisons" data-hi="कीमत की तुलना">Quote comparisons</span>
-              <span class="sotto-widget-meta" id="widget-alt-sub">0 comparisons</span>
+            <div class="sotto-widget-head">
+              <span class="sotto-widget-icon-wrap">
+                <svg class="sotto-widget-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6"/></svg>
+              </span>
+              <span class="sotto-widget-label" data-en="Quotes" data-hi="तुलना">Quotes</span>
             </div>
-            <strong class="sotto-widget-value"><span id="widget-alt-val">0</span> <span aria-hidden="true">→</span></strong>
+            <strong class="sotto-widget-value"><span id="widget-alt-val">0</span><i class="sotto-widget-delta" aria-hidden="true"></i></strong>
+            <span class="sotto-widget-meta" id="widget-alt-sub">0 comparisons</span>
           </button>
         </section>
 
         <nav class="tool-list" aria-label="Money tools">
           <button type="button" class="tool-row" data-open="budget">
-            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/></svg>
+            <span class="tool-icon-badge"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="6" width="18" height="14" rx="3"/><path d="M3 10h18m-5 5h2"/></svg></span>
             <span><strong data-en="Budget &amp; expenses" data-hi="बजट और खर्च">Budget &amp; expenses</strong><small data-en="Log an expense or paste a bank SMS" data-hi="खर्च जोड़ें या बैंक SMS चिपकाएँ">Log an expense or paste a bank SMS</small></span>
           </button>
           <button type="button" class="tool-row" data-open="bills">
-            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6"/></svg>
+            <span class="tool-icon-badge"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6m-6 4h6"/></svg></span>
             <span><strong data-en="Check a bill" data-hi="बिल जाँचें">Check a bill</strong><small data-en="Compare a quote or check autopay" data-hi="दाम मिलाएँ या ऑटोपे जाँचें">Compare a quote or check autopay</small></span>
           </button>
           <button type="button" class="tool-row" data-open="split">
-            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-6m0 0-6-6m6 6 6-6M3 9V5h4m10 0h4v4"/></svg>
+            <span class="tool-icon-badge"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 20v-6m0 0-6-6m6 6 6-6M3 9V5h4m10 0h4v4"/></svg></span>
             <span><strong data-en="Split a bill" data-hi="बिल बाँटें">Split a bill</strong><small data-en="Calculate each person’s share" data-hi="हर व्यक्ति का हिस्सा निकालें">Calculate each person’s share</small></span>
           </button>
           <button type="button" class="tool-row" data-prompt="briefing">
-            <svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4zm12-1a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></svg>
+            <span class="tool-icon-badge"><svg class="tool-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 10v4h4l5 4V6l-5 4zm12-1a4 4 0 0 1 0 6m2-9a8 8 0 0 1 0 12"/></svg></span>
             <span><strong data-en="Daily briefing" data-hi="दैनिक सार">Daily briefing</strong><small data-en="Review spending and what’s left" data-hi="खर्च और बची रकम देखें">Review spending and what’s left</small></span>
           </button>
         </nav>
