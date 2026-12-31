@@ -4,6 +4,16 @@ bit is an Android money assistant with an on-device ledger and optional Sarvam A
 
 ![bit pixel rupee poster](assets/bit-poster.png)
 
+## Demo Video
+
+<p align="center">
+  <a href="assets/bit_demo.mp4">
+    <img src="assets/bit_preview.gif" alt="bit Android Money Assistant Demo" width="100%" />
+  </a>
+</p>
+
+> **[Watch / download the full 1080p 30 fps narrated demo (`assets/bit_demo.mp4`, 39.3 s, 8.82 MB)](assets/bit_demo.mp4)** — built from live interactive browser captures using [Knit](https://github.com/PTejasKr/Knit). · [Subtitles (`.srt`)](assets/bit_demo.srt)
+
 ## Install the Android preview
 
 Open [Bit releases](https://github.com/PTejasKr/Bit/releases), download the APK from the release's Assets section, then open it on an Android phone. The preview requires Android 6 or later and a current Android System WebView.
